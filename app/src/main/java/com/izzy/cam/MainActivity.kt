@@ -1261,8 +1261,7 @@ fun GalleryTimelineEditorScreen(
                 }
             } else {
                 Text(
-                    text = "No clips recorded yet.
-Go back to Camera to shoot clips.",
+                    text = "No clips recorded yet.\nGo back to Camera to shoot clips.",
                     color = Color.White.copy(alpha = 0.5f),
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
