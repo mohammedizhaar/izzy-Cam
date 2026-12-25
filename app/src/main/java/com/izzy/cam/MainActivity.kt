@@ -597,55 +597,56 @@ fontWeight = FontWeight.ExtraBold
 }
 }
 @OptIn(UnstableApi::class)
-suspend fun exportStitchedWithFilters(context: Context, clips: List): Boolean =
-suspendCancellableCoroutine { cont ->
-if (clips.isEmpty()) {
-cont.resume(false)
-return@suspendCancellableCoroutine
-}
-val tempOut = File(context.cacheDir, "izzy_final_${System.currentTimeMillis()}.mp4")
-val editedItems = clips.map { clip ->
-val videoEffects = mutableListOf()
-clip.filter.glMatrix?.let { matrix ->
-videoEffects.add(RgbMatrix { _, _ -> matrix })
-}
-EditedMediaItem.Builder(MediaItem.fromUri(clip.file.toURI().toString()))
-.setEffects(Effects(emptyList(), videoEffects))
-.build()
-}
-val sequence = EditedMediaItemSequence(editedItems)
-val composition = Composition.Builder(listOf(sequence)).build()
-val transformer = Transformer.Builder(context)
-.addListener(object : Transformer.Listener {
-override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-try {
-val values = ContentValues().apply {
-put(MediaStore.Video.Media.DISPLAY_NAME, "IzzyCam_${System.currentTimeMillis()}.mp4")
-put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/IzzyCam")
-}
-val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-if (uri != null) {
-context.contentResolver.openOutputStream(uri)?.use { out ->
-tempOut.inputStream().use { input -> input.copyTo(out) }
-}
-}
-tempOut.delete()
-if (cont.isActive) cont.resume(true)
-} catch (e: Exception) {
-tempOut.delete()
-if (cont.isActive) cont.resume(false)
-}
-}
-override fun onError(
-composition: Composition,
-exportResult: ExportResult,
-exportException: ExportException
-) {
-tempOut.delete()
-if (cont.isActive) cont.resume(false)
-}
-})
-.build()
-transformer.start(composition, tempOut.absolutePath)
-}
+suspend fun exportStitchedWithFilters(context: Context, clips: List<RecordedClip>): Boolean =
+    suspendCancellableCoroutine { cont ->
+        if (clips.isEmpty()) {
+            cont.resume(false)
+            return@suspendCancellableCoroutine
+        }
+        val tempOut = File(context.cacheDir, "izzy_final_${System.currentTimeMillis()}.mp4")
+        val editedItems = clips.map { clip ->
+            val videoEffects = mutableListOf<Effect>()
+            clip.filter.glMatrix?.let { matrix ->
+                videoEffects.add(RgbMatrix { _, _ -> matrix })
+            }
+            EditedMediaItem.Builder(MediaItem.fromUri(clip.file.toURI().toString()))
+                .setEffects(Effects(emptyList(), videoEffects))
+                .build()
+        }
+        val sequence = EditedMediaItemSequence.Builder(editedItems).build()
+        val composition = Composition.Builder(listOf(sequence)).build()
+        val transformer = Transformer.Builder(context)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    try {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Video.Media.DISPLAY_NAME, "IzzyCam_${System.currentTimeMillis()}.mp4")
+                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/IzzyCam")
+                        }
+                        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                        if (uri != null) {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                tempOut.inputStream().use { input -> input.copyTo(out) }
+                            }
+                        }
+                        tempOut.delete()
+                        if (cont.isActive) cont.resume(true)
+                    } catch (e: Exception) {
+                        tempOut.delete()
+                        if (cont.isActive) cont.resume(false)
+                    }
+                }
+
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    tempOut.delete()
+                    if (cont.isActive) cont.resume(false)
+                }
+            })
+            .build()
+        transformer.start(composition, tempOut.absolutePath)
+    }
