@@ -346,7 +346,7 @@ modifier = Modifier
 }
 Spacer(modifier = Modifier.height(20.dp))
 Box(
-contentAlignment = Alignment.Center,
+
 modifier = Modifier
 .size(76.dp)
 .border(4.dp, Color.White, CircleShape)
@@ -379,7 +379,7 @@ clipFile.delete()
 }
 }
 }
-suspend fun stitchClipsToGallery(context: Context, clips: List): Boolean = withContext(Dispatchers.IO) {
+suspend fun stitchClipsToGallery(context: Context, clips: List<File>): Boolean = withContext(Dispatchers.IO) {
 if (clips.isEmpty()) return@withContext false
 val tempOut = File(context.cacheDir, "izzy_stitched_${System.currentTimeMillis()}.mp4")
 try {
@@ -387,7 +387,7 @@ val muxer = MediaMuxer(tempOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPU
 var videoTrackIndex = -1
 var audioTrackIndex = -1
 val firstExtractor = MediaExtractor()
-firstExtractor.setDataSource(clips[0].absolutePath)
+firstExtractor.setDataSource(clips.absolutePath)
 for (i in 0 until firstExtractor.trackCount) {
 val format = firstExtractor.getTrackFormat(i)
 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
