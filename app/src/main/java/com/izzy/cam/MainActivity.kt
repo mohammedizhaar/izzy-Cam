@@ -387,7 +387,7 @@ val muxer = MediaMuxer(tempOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPU
 var videoTrackIndex = -1
 var audioTrackIndex = -1
 val firstExtractor = MediaExtractor()
-firstExtractor.setDataSource(clips.absolutePath)
+firstExtractor.setDataSource(clips[0].absolutePath)
 for (i in 0 until firstExtractor.trackCount) {
 val format = firstExtractor.getTrackFormat(i)
 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
