@@ -613,7 +613,7 @@ suspend fun exportStitchedWithFilters(context: Context, clips: List<RecordedClip
                 .setEffects(Effects(emptyList(), videoEffects))
                 .build()
         }
-        val sequence = EditedMediaItemSequence.Builder(editedItems).build()
+        val sequence = EditedMediaItemSequence(editedItems)
         val composition = Composition.Builder(listOf(sequence)).build()
         val transformer = Transformer.Builder(context)
             .addListener(object : Transformer.Listener {
