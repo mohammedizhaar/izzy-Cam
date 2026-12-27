@@ -919,6 +919,12 @@ fun VwfndrVueCameraApp() {
     var disabledLensKeys by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_lenses", emptySet())?.toSet() ?: emptySet())
     }
+    var disabledCamera2Ids by remember {
+        mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", setOf("5"))?.toSet() ?: setOf("5"))
+    }
+    val selectableCamera2Entries = camera2DiscoveryReport.entries.filter {
+        it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK && it.cameraId !in disabledCamera2Ids
+    }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
     var cameraSensorNames by remember {
         mutableStateOf(runCatching {
             val json = JSONObject(lensPreferences.getString("camera_sensor_names", "{}") ?: "{}")
@@ -943,6 +949,7 @@ fun VwfndrVueCameraApp() {
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
     var showCamera2Test by remember { mutableStateOf(false) }
+    var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
         if (showSettingsPage) {
@@ -1786,9 +1793,20 @@ fun VwfndrVueCameraApp() {
                 cameraXInventory = cameraXInventory,
                 cameraXPhysicalInventory = cameraXPhysicalInventory,
                 camera2DiscoveryReport = camera2DiscoveryReport,
+                disabledCamera2Ids = disabledCamera2Ids,
+                onToggleCamera2Id = { id ->
+                    val next = if (id in disabledCamera2Ids) disabledCamera2Ids - id else disabledCamera2Ids + id
+                    disabledCamera2Ids = next
+                    lensPreferences.edit().putStringSet("disabled_camera2_ids", next).apply()
+                    if (selectedCamera2LensId == id && id in next) selectedCamera2LensId = null
+                },
                 onRescanCamera2 = {
-                    camera2DiscoveryReport = runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {
-                        Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+                    coroutineScope.launch {
+                        camera2DiscoveryReport = withContext(Dispatchers.IO) {
+                            runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {
+                                Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+                            }
+                        }
                     }
                 },
                 sensorNames = cameraSensorNames,
@@ -2509,6 +2527,8 @@ fun CameraSettingsPage(
     cameraXInventory: List<String>,
     cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
     camera2DiscoveryReport: Camera2DiscoveryReport,
+    disabledCamera2Ids: Set<String>,
+    onToggleCamera2Id: (String) -> Unit,
     onRescanCamera2: () -> Unit,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
@@ -2629,6 +2649,12 @@ fun CameraSettingsPage(
                             color = TextDim, fontSize = 9.sp
                         )
                         Text("Capabilities: ${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 9.sp)
+                        if (entry.parentLogicalId == null) {
+                            Row(Modifier.fillMaxWidth().clickable { onToggleCamera2Id(entry.cameraId) }.padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Independent control • ID ${entry.cameraId}", color = TextBright, fontSize = 10.sp)
+                                Text(if (entry.cameraId in disabledCamera2Ids) "DISABLED" else "ENABLED", color = if (entry.cameraId in disabledCamera2Ids) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
