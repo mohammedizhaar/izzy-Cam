@@ -137,15 +137,14 @@ enum class DialTarget(val label: String) {
 enum class FilmFilter(
     val label: String,
     val overlay: Color,
-    val matrix4x4: FloatArray,
-    val lutAsset: String? = null
+    val matrix4x4: FloatArray
 ) {
     MONOCHROME("MONOCHROME", Color.Transparent, floatArrayOf(
         0.299f, 0.587f, 0.114f, 0f,
         0.299f, 0.587f, 0.114f, 0f,
         0.299f, 0.587f, 0.114f, 0f,
         0f, 0f, 0f, 1f
-    ), "mono.cube"),
+    )),
     NATURAL("NATURAL", Color.Transparent, floatArrayOf(
         1f, 0f, 0f, 0f,
         0f, 1f, 0f, 0f,
