@@ -1742,12 +1742,16 @@ fun CameraSettingsPage(
 
 @Composable
 fun SettingsChoiceRow(title: String, value: String, hint: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface).clickable { onClick() }.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Row(
+        Modifier.fillMaxWidth().background(CellSurface).clickable { onClick() }.padding(horizontal = 16.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(hint, color = TextDim, fontSize = 9.sp)
         }
-        Text(value, color = NeonLime, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = NeonLime, fontSize = 19.sp, fontWeight = FontWeight.Light)
     }
 }
 
