@@ -413,12 +413,22 @@ fun PermissionGate() {
 
 private fun camera2LensDisplayLabel(entry: Camera2DiscoveryEntry): String {
     val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
-    val equivalent = if (focal > 0f && entry.sensorWidthMm != null && entry.sensorWidthMm > 0f) {
-        focal * 36f / entry.sensorWidthMm
+    val sensorDiagonal = if (
+        (entry.sensorWidthMm ?: 0f) > 0f && (entry.sensorHeightMm ?: 0f) > 0f
+    ) {
+        kotlin.math.hypot(
+            entry.sensorWidthMm!!.toDouble(),
+            entry.sensorHeightMm!!.toDouble()
+        ).toFloat()
     } else 0f
+    val equivalent = if (focal > 0f && sensorDiagonal > 0f) {
+        focal * (43.27f / sensorDiagonal)
+    } else 0f
+    // A genuinely short 35mm-equivalent focal length is stronger UW evidence
+    // than minimum-focus distance alone, which OEMs sometimes report oddly.
     return when {
-        (entry.minimumFocusDistance ?: 0f) >= 5f -> "MACRO"
         equivalent in 1f..24f -> "UW"
+        (entry.minimumFocusDistance ?: 0f) >= 5f -> "MACRO"
         focal > 0f -> "${focal}MM"
         else -> "CAM"
     }
@@ -938,6 +948,12 @@ fun VwfndrVueCameraApp() {
     var cameraSensorNames by remember {
         mutableStateOf(runCatching {
             val json = JSONObject(lensPreferences.getString("camera_sensor_names", "{}") ?: "{}")
+            buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
+        }.getOrDefault(emptyMap()))
+    }
+    var cameraLensNames by remember {
+        mutableStateOf(runCatching {
+            val json = JSONObject(lensPreferences.getString("camera_lens_names", "{}") ?: "{}")
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
@@ -2051,6 +2067,15 @@ fun VwfndrVueCameraApp() {
                     updated.forEach { (nameKey, nameValue) -> json.put(nameKey, nameValue) }
                     lensPreferences.edit().putString("camera_sensor_names", json.toString()).apply()
                 },
+                lensNames = cameraLensNames,
+                onLensNameChange = { key, value ->
+                    val updated = cameraLensNames.toMutableMap()
+                    if (value.isBlank()) updated.remove(key) else updated[key] = value
+                    cameraLensNames = updated
+                    val json = JSONObject()
+                    updated.forEach { (nameKey, nameValue) -> json.put(nameKey, nameValue) }
+                    lensPreferences.edit().putString("camera_lens_names", json.toString()).apply()
+                },
                 disabledLensKeys = disabledLensKeys,
                 onToggleLens = { lens ->
                     val key = lensPreferenceKey(lens)
@@ -2738,6 +2763,8 @@ fun CameraSettingsPage(
     onRescanCamera2: () -> Unit,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
+    lensNames: Map<String, String>,
+    onLensNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
     onToggleLens: (DetectedLens) -> Unit,
     onOpenEditor: () -> Unit,
@@ -2919,21 +2946,41 @@ fun CameraSettingsPage(
             allLenses.forEach { lens ->
                 val key = lensPreferenceKey(lens)
                 val disabled = key in disabledLensKeys
-                val lensName = if (lens.isFront) "FRONT • ${lens.mmLabel}" else "${lens.subLabel} • ${lens.mmLabel}"
-                Row(
+                val automaticName = if (lens.isFront) "FRONT • ${lens.mmLabel}" else "${lens.subLabel} • ${lens.mmLabel}"
+                val customName = lensNames[key].orEmpty()
+                Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                        .background(CellSurface).clickable {
+                        .background(CellSurface).padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    BasicTextField(
+                        value = customName,
+                        onValueChange = { onLensNameChange(key, it) },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = if (disabled) TextDim else TextBright,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        decorationBox = { inner ->
+                            if (customName.isBlank()) {
+                                Text(automaticName + " • tap to name", color = TextDim, fontSize = 13.sp)
+                            }
+                            inner()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
                             if (!disabled && allLenses.count { lensPreferenceKey(it) !in disabledLensKeys } <= 1) return@clickable
                             onToggleLens(lens)
-                        }.padding(13.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(lensName, color = if (disabled) TextDim else TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("ID ${lens.physicalCameraId ?: lens.cameraId}", color = TextDim, fontSize = 9.sp)
+                        Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
