@@ -72,6 +72,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -687,6 +688,9 @@ fun VwfndrVueCameraApp() {
     var isSettingsExpanded by remember { mutableStateOf(false) }
     var showVueEditor by remember { mutableStateOf(false) }
     var showGallery by remember { mutableStateOf(false) }
+    var showMoments by remember { mutableStateOf(false) }
+    var momentsDurationSec by remember { mutableIntStateOf(3) }
+    var recordingAutoStopSec by remember { mutableIntStateOf(0) }
     var showSettingsPage by remember { mutableStateOf(false) }
     var isPhotoMode by remember { mutableStateOf(false) }
     var orientationLock by remember { mutableStateOf("AUTO") }
@@ -766,18 +770,20 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    fun startClipRecording(vc: VideoCapture<Recorder>?) {
+    fun startClipRecording(
+        vc: VideoCapture<Recorder>?,
+        outputFolder: String = "DCIM/Izzy Cam",
+        autoStopSeconds: Int = currentClipSec
+    ) {
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
-        val legacyDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            "Izzy Cam"
-        ).apply { if (!exists()) mkdirs() }
+        val legacyDir = File(Environment.getExternalStorageDirectory(), outputFolder)
+            .apply { if (!exists()) mkdirs() }
         val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${outputFolder.trimEnd('/')}/")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val mediaStoreOptions = MediaStoreOutputOptions.Builder(
@@ -790,6 +796,7 @@ fun VwfndrVueCameraApp() {
             capture.output.prepareRecording(context, fileOptions)
         }
 
+        recordingAutoStopSec = autoStopSeconds
         isRecording = true
         clipProgress = 0f
         activeRecording = pendingRecording
@@ -808,7 +815,8 @@ fun VwfndrVueCameraApp() {
                                 context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
                             )
                         }
-                        Toast.makeText(context, "Clip saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                        val savedMessage = if (outputFolder.endsWith("/Moments")) "Moment saved" else "Clip saved to DCIM/Izzy Cam"
+                        Toast.makeText(context, savedMessage, Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
                     }
@@ -866,9 +874,9 @@ fun VwfndrVueCameraApp() {
         activeRecording = null
     }
 
-    LaunchedEffect(isRecording, currentClipSec) {
-        if (isRecording && currentClipSec > 0) {
-            val totalMs = currentClipSec * 1000L
+    LaunchedEffect(isRecording, recordingAutoStopSec) {
+        if (isRecording && recordingAutoStopSec > 0) {
+            val totalMs = recordingAutoStopSec * 1000L
             val stepMs = 40L
             var elapsed = 0L
             while (isRecording && elapsed < totalMs) {
@@ -1096,27 +1104,30 @@ fun VwfndrVueCameraApp() {
             .fillMaxSize()
             .background(BgBlack)
             .systemBarsPadding()
-            .pointerInput(showGallery, isRecording) {                awaitEachGesture {
-                    val down = awaitFirstDown(
-                        requireUnconsumed = false,
-                        pass = PointerEventPass.Initial
-                    )
+            .pointerInput(showGallery, showMoments, isRecording) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
+                    val beganAtLeftEdge = down.position.x <= 36.dp.toPx()
                     var totalX = 0f
                     var totalY = 0f
-                    var openedGallery = false
+                    var navigated = false
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         totalX += change.position.x - change.previousPosition.x
                         totalY += change.position.y - change.previousPosition.y
-                        if (beganAtRightEdge && !openedGallery && !showGallery && !isRecording &&
-                            totalX < -64.dp.toPx() &&
-                            kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
-                        ) {
-                            openedGallery = true
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showGallery = true
+                        val horizontal = kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                        if (!navigated && !showGallery && !showMoments && !isRecording && horizontal) {
+                            if (beganAtRightEdge && totalX < -64.dp.toPx()) {
+                                navigated = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showGallery = true
+                            } else if (beganAtLeftEdge && totalX > 64.dp.toPx()) {
+                                navigated = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showMoments = true
+                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }
@@ -1496,11 +1507,64 @@ fun VwfndrVueCameraApp() {
         if (showGallery) {
             IzzyGalleryScreen(context = context, onClose = { showGallery = false })
         }
+        if (showMoments) {
+            IzzyMomentsScreen(
+                context = context,
+                selectedDurationSec = momentsDurationSec,
+                durations = listOf(1, 2, 3, 5, 10),
+                isRecording = isRecording,
+                progress = clipProgress,
+                onDurationSelected = { momentsDurationSec = it },
+                onCapture = { if (!isRecording) startClipRecording(videoCapture, "DCIM/Izzy Cam/Moments", momentsDurationSec) },
+                onStop = { stopClipRecording() },
+                onClose = { if (!isRecording) showMoments = false }
+            )
+        }
     }
 }
 
 
 data class GalleryMedia(val uri: Uri, val mimeType: String, val displayName: String, val dateAdded: Long)
+
+private fun queryIzzyMoments(context: Context): List<GalleryMedia> {
+    val result = mutableListOf<GalleryMedia>()
+    val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    val projection = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.MIME_TYPE,
+        MediaStore.MediaColumns.DATE_ADDED
+    )
+    val selection: String
+    val args: Array<String>
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        args = arrayOf("DCIM/Izzy Cam/Moments/")
+    } else {
+        selection = "${MediaStore.MediaColumns.DATA} LIKE ?"
+        args = arrayOf(File(Environment.getExternalStorageDirectory(), "DCIM/Izzy Cam/Moments/%").absolutePath)
+    }
+    context.contentResolver.query(
+        collection, projection, selection, args,
+        "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+        val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+        val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+        while (cursor.moveToNext()) {
+            result.add(
+                GalleryMedia(
+                    Uri.withAppendedPath(collection, cursor.getLong(idCol).toString()),
+                    cursor.getString(mimeCol) ?: "video/mp4",
+                    cursor.getString(nameCol) ?: "Moment",
+                    cursor.getLong(dateCol)
+                )
+            )
+        }
+    }
+    return result
+}
 
 private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     val result = mutableListOf<GalleryMedia>()
@@ -1523,6 +1587,165 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "image/jpeg")
     collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "video/mp4")
     return result.sortedByDescending { it.dateAdded }
+}
+
+@Composable
+fun IzzyMomentsScreen(
+    context: Context,
+    selectedDurationSec: Int,
+    durations: List<Int>,
+    isRecording: Boolean,
+    progress: Float,
+    onDurationSelected: (Int) -> Unit,
+    onCapture: () -> Unit,
+    onStop: () -> Unit,
+    onClose: () -> Unit
+) {
+    val moments = remember(isRecording) { queryIzzyMoments(context) }
+    var selectedItem by remember { mutableStateOf<GalleryMedia?>(null) }
+    val grouped = moments.groupBy {
+        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(java.util.Date(it.dateAdded * 1000L))
+    }.toSortedMap(compareByDescending { it })
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(BgBlack)
+            .systemBarsPadding()
+            .pointerInput(isRecording) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var dx = 0f
+                    var dy = 0f
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        dx += change.position.x - change.previousPosition.x
+                        dy += change.position.y - change.previousPosition.y
+                    } while (event.changes.any { it.pressed })
+                    if (!isRecording && dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
+                }
+            }
+    ) {
+        Column(Modifier.fillMaxSize().then(if (selectedItem != null) Modifier.blur(16.dp) else Modifier)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("moments", color = TextBright, fontSize = 34.sp, fontWeight = FontWeight.Light)
+                    Text("${moments.size} SHORT CLIPS • YOUR DAYS, IN MOTION", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("CAMERA  ✕", color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(enabled = !isRecording) { onClose() }.padding(8.dp))
+            }
+
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)
+                    .background(CellSurface, RoundedCornerShape(12.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("CAPTURE A MOMENT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isRecording) "RECORDING • AUTO-STOPS AFTER ${selectedDurationSec} SEC" else "ONE TAP. A LITTLE CLIP. NO EDITING INTERRUPTIONS.", color = TextDim, fontSize = 8.sp)
+                    }
+                    Box(
+                        Modifier.size(54.dp).clip(CircleShape)
+                            .background(if (isRecording) RecRed else NeonLime)
+                            .clickable { if (isRecording) onStop() else onCapture() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isRecording) {
+                            Box(Modifier.size(17.dp).background(Color.White, RoundedCornerShape(3.dp)))
+                        } else {
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black))
+                        }
+                    }
+                }
+                if (isRecording) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(4.dp)).background(GridLine)) {
+                        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(NeonLime))
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        durations.forEach { duration ->
+                            val selected = selectedDurationSec == duration
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) NeonLime else Color(0xFF17171A))
+                                    .clickable { onDurationSelected(duration) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("${duration}s", color = if (selected) Color.Black else TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (moments.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("your story starts here", color = TextBright, fontSize = 22.sp, fontWeight = FontWeight.Light)
+                        Text("Capture a few seconds at a time. Your clips will collect here, grouped by day.", color = TextDim, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) {
+                    grouped.forEach { (day, clips) ->
+                        Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(java.util.Date(clips.first().dateAdded * 1000L)).lowercase(),
+                                    color = TextBright, fontSize = 19.sp, fontWeight = FontWeight.Light
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text("${clips.size} CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                itemsIndexed(clips, key = { _, clip -> clip.uri.toString() }) { index, clip ->
+                                    val thumb by produceState<Bitmap?>(null, clip.uri) {
+                                        value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip) }
+                                    }
+                                    Column(
+                                        Modifier.width(142.dp).clickable { selectedItem = clip },
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(8.dp)).background(CellSurface), contentAlignment = Alignment.Center) {
+                                            if (thumb != null) {
+                                                Image(thumb!!.asImageBitmap(), contentDescription = clip.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                            } else {
+                                                Text("IZZY", color = TextDim, fontSize = 10.sp)
+                                            }
+                                            Text("▶", color = Color.White, fontSize = 13.sp,
+                                                modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).padding(horizontal = 7.dp, vertical = 3.dp))
+                                        }
+                                        Text(clip.displayName.substringBeforeLast('.'), color = TextDim, fontSize = 9.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        selectedItem?.let { clip ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)).clickable { selectedItem = null }, contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.72f).background(CellSurface, RoundedCornerShape(12.dp)).clickable(enabled = false) { }, contentAlignment = Alignment.Center) {
+                    GalleryVideoPlayer(context, clip)
+                    Text("✕", color = TextBright, fontSize = 20.sp,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.7f), CircleShape)
+                            .clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
+                }
+            }
+        }
+    }
 }
 
 private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? = try {
