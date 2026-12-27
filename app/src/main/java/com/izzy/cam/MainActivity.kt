@@ -717,14 +717,14 @@ fun VwfndrVueCameraApp() {
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
         val legacyDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
             "Izzy Cam"
         ).apply { if (!exists()) mkdirs() }
         val outputOptions: OutputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Izzy Cam")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             MediaStoreOutputOptions.Builder(
@@ -754,7 +754,7 @@ fun VwfndrVueCameraApp() {
                                 context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
                             )
                         }
-                        Toast.makeText(context, "Clip saved to Movies/Izzy Cam", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Clip saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
                     }
@@ -775,11 +775,11 @@ fun VwfndrVueCameraApp() {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Izzy Cam")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             } else {
                 val legacyDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
                     "Izzy Cam"
                 ).apply { if (!exists()) mkdirs() }
                 put(MediaStore.Images.Media.DATA, File(legacyDir, name).absolutePath)
@@ -836,7 +836,7 @@ fun VwfndrVueCameraApp() {
                     isCapturingPhoto = false
                     Toast.makeText(
                         context,
-                        if (filtered) "Photo saved to Pictures/Izzy Cam" else "Photo saved; filter processing failed",
+                        if (filtered) "Photo saved to DCIM/Izzy Cam" else "Photo saved; filter processing failed",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -1480,10 +1480,9 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
             ))
         }
     }
-    val pics = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Izzy Cam")
-    val vids = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Izzy Cam")
-    collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures/Izzy Cam/", pics, "image/jpeg")
-    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies/Izzy Cam/", vids, "video/mp4")
+    val izzyFolder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
+    collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "image/jpeg")
+    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "video/mp4")
     return result.sortedByDescending { it.dateAdded }
 }
 
