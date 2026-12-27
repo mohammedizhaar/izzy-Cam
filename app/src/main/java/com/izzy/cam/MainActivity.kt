@@ -1600,7 +1600,7 @@ fun VwfndrVueCameraApp() {
                     VwfndrGridCell(
                         modifier = Modifier.weight(1f),
                         topLabel = "LENS",
-                        mainValue = currentLens.mmLabel,
+                        mainValue = selectedCamera2LensId?.let { id -> selectableCamera2Entries.firstOrNull { it.cameraId == id }?.let { entry -> entry.focalLengthsMm.firstOrNull()?.let { "ID$id • ${it}MM" } ?: "CAM $id" } } ?: currentLens.mmLabel,
                         isSelected = false,
                         isDimmed = false,
                         rotateText = isLandscapeShooting,
@@ -1610,7 +1610,19 @@ fun VwfndrVueCameraApp() {
                                 resumeAfterLensSwitch = true
                                 stopClipRecording()
                             }
-                            lensIdx = (lensIdx + 1) % lensOptions.size
+                            if (selectableCamera2Entries.isNotEmpty()) {
+                                val currentIndex = selectableCamera2Entries.indexOfFirst { it.cameraId == selectedCamera2LensId }
+                                val nextEntry = selectableCamera2Entries.getOrNull(currentIndex + 1)
+                                if (nextEntry != null) {
+                                    selectedCamera2LensId = nextEntry.cameraId
+                                    coroutineScope.launch {
+                                        runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+                                        activeRecording?.stop(); activeRecording = null; isRecording = false
+                                        camera = null; videoCapture = null; imageCapture = null
+                                        showCamera2Test = true
+                                    }
+                                } else { selectedCamera2LensId = null; lensIdx = (lensIdx + 1) % lensOptions.size }
+                            } else { selectedCamera2LensId = null; lensIdx = (lensIdx + 1) % lensOptions.size }
                         }
                     )
 
@@ -1853,6 +1865,7 @@ fun VwfndrVueCameraApp() {
         if (showCamera2Test) {
             Camera2DirectCaptureScreen(
                 discoveryReport = camera2DiscoveryReport,
+                initialCameraId = selectedCamera2LensId,
                 onClose = {
                     showCamera2Test = false
                     cameraRestartToken++
