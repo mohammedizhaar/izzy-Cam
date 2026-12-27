@@ -161,6 +161,7 @@ internal class Camera2LensCaptureController(
         }
     }
 
+    @Suppress("DEPRECATION")
     fun startVideo(fps: Int, record1080p: Boolean, orientationDegrees: Int) {
         handler.post {
             val camera = device
@@ -185,10 +186,10 @@ internal class Camera2LensCaptureController(
                 val fpsRange = fpsRanges.filter { fps in it.lower..it.upper }
                     .minByOrNull { it.upper - it.lower }
                     ?: fpsRanges.minByOrNull { kotlin.math.abs(it.upper - fps) }
-                val chosenFps = fpsRange?.upper?.coerceAtMost(fps) ?: 30
+                val chosenFps = fpsRange?.let { fps.coerceIn(it.lower, it.upper) } ?: fps.coerceAtLeast(15)
                 val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
                 val temp = File(context.cacheDir, fileName)
-                val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+                val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
                 mediaRecorder.apply {
                     setAudioSource(MediaRecorder.AudioSource.MIC)
                     setVideoSource(MediaRecorder.VideoSource.SURFACE)
