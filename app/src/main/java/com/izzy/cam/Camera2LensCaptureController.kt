@@ -115,21 +115,23 @@ internal class Camera2LensCaptureController(
             (manualShutterNorm != null || manualIsoNorm != null)
 
         if (useManualExposure) {
-            val minExposure = exposureRange!!.lower.coerceAtLeast(1L)
+            val exposure = exposureRange ?: return
+            val sensitivity = sensitivityRange ?: return
+            val minExposure = exposure.lower.coerceAtLeast(1L)
             val frameLimit = if (manualPhotoMode) 30_000_000_000L else frameIntervalNs
-            val maxExposure = minOf(exposureRange.upper, maxFrameDuration, frameLimit).coerceAtLeast(minExposure)
+            val maxExposure = minOf(exposure.upper, maxFrameDuration, frameLimit).coerceAtLeast(minExposure)
             val exposureNs = manualShutterNorm?.let { norm ->
                 val minLog = kotlin.math.ln(minExposure.toDouble())
                 val maxLog = kotlin.math.ln(maxExposure.toDouble())
                 kotlin.math.exp(minLog + norm.coerceIn(0f, 1f) * (maxLog - minLog)).toLong()
             } ?: frameIntervalNs.coerceIn(minExposure, maxExposure)
             val iso = manualIsoNorm?.let { norm ->
-                (sensitivityRange!!.lower + norm.coerceIn(0f, 1f) *
-                    (sensitivityRange.upper - sensitivityRange.lower)).toInt()
-            } ?: 400.coerceIn(sensitivityRange!!.lower, sensitivityRange.upper)
+                (sensitivity.lower + norm.coerceIn(0f, 1f) *
+                    (sensitivity.upper - sensitivity.lower)).toInt()
+            } ?: 400.coerceIn(sensitivity.lower, sensitivity.upper)
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
             builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs.coerceIn(minExposure, maxExposure))
-            builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(sensitivityRange!!.lower, sensitivityRange.upper))
+            builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(sensitivity.lower, sensitivity.upper))
             builder.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(exposureNs, frameIntervalNs).coerceAtMost(maxFrameDuration))
         } else {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
