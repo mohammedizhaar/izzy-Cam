@@ -2738,7 +2738,7 @@ fun VueVlogEditorScreen(
                     retriever.getFrameAtTime((durationUs * index / 6L).coerceIn(0L, durationUs), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 }
             } catch (_: Exception) {
-                listOf(selected.thumbnail, selected.thumbnail, selected.thumbnail, selected.thumbnail, selected.thumbnail, selected.thumbnail, selected.thumbnail)
+                listOf(selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail)
             } finally {
                 runCatching { retriever.release() }
             }
