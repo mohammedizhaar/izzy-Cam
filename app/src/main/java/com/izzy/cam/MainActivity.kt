@@ -650,6 +650,7 @@ fun VwfndrVueCameraApp() {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
     var accentColorIndex by remember { mutableIntStateOf(lensPreferences.getInt("ui_accent_color", 0).coerceIn(0, AccentPalette.lastIndex)) }
+    NeonLime = AccentPalette[accentColorIndex]
     LaunchedEffect(accentColorIndex) {
         NeonLime = AccentPalette[accentColorIndex]
         lensPreferences.edit().putInt("ui_accent_color", accentColorIndex).apply()
@@ -1460,7 +1461,7 @@ fun VwfndrVueCameraApp() {
                 clipDurations = clipDurations,
                 onClipDuration = { clipDurIdx = clipDurations.indexOf(it).coerceAtLeast(0) },
                 accentColorIndex = accentColorIndex,
-                onAccentColor = { accentColorIndex = it },
+                onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 allLenses = allLensOptions,
                 disabledLensKeys = disabledLensKeys,
