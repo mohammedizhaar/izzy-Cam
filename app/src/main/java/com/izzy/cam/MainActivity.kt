@@ -1062,6 +1062,26 @@ fun VwfndrVueCameraApp() {
         }
     }
     val availableStabilizationModes = listOf("OFF") + supportedStabilizationModes
+    val camera2ManualSensorSupported = remember(activeStabilizationCharacteristics) {
+        activeStabilizationCharacteristics?.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
+    }
+    val camera2ExposureRange = remember(activeStabilizationCharacteristics) {
+        activeStabilizationCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+    }
+    val camera2SensitivityRange = remember(activeStabilizationCharacteristics) {
+        activeStabilizationCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+    }
+    val camera2EvRange = remember(activeStabilizationCharacteristics) {
+        activeStabilizationCharacteristics?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+    }
+    val camera2MinFocusDistance = remember(activeStabilizationCharacteristics) {
+        activeStabilizationCharacteristics?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+    }
+    val camera2CanSetShutter = camera2ManualSensorSupported && camera2ExposureRange != null
+    val camera2CanSetIso = camera2ManualSensorSupported && camera2SensitivityRange != null
+    val camera2CanSetEv = camera2EvRange?.let { it.upper > it.lower } == true
+    val camera2CanSetFocus = camera2MinFocusDistance > 0f
     LaunchedEffect(currentLens, selectedCamera2LensId, supportedStabilizationModes) {
         if (stabilizationMode !in availableStabilizationModes) stabilizationMode = "OFF"
     }
@@ -1107,6 +1127,18 @@ fun VwfndrVueCameraApp() {
     }
     LaunchedEffect(stabilizationMode, selectedCamera2LensId) {
         camera2Controller.setStabilizationMode(stabilizationMode)
+    }
+    LaunchedEffect(selectedCamera2LensId, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
+        if (selectedCamera2LensId != null) {
+            camera2Controller.setManualControls(
+                shutterNorm = speedNorm.takeIf { camera2CanSetShutter },
+                isoNorm = isoNorm.takeIf { camera2CanSetIso },
+                evNorm = evNorm.takeIf { camera2CanSetEv },
+                focusNorm = focusNorm.takeIf { camera2CanSetFocus },
+                fps = currentFps,
+                photoMode = isPhotoMode
+            )
+        }
     }
     DisposableEffect(camera2Controller) {
         onDispose { camera2Controller.release() }
@@ -1520,14 +1552,25 @@ fun VwfndrVueCameraApp() {
     }
 
     val speedButtonValue = speedNorm?.let { norm ->
-        val activeRange = supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)
+        val activeRange = if (selectedCamera2LensId != null) {
+            camera2ExposureRange?.let { range ->
+                val frameLimit = if (isPhotoMode) 30_000_000_000L else 1_000_000_000L / currentFps.coerceAtLeast(1)
+                val maxFrame = activeStabilizationCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: frameLimit
+                Range(range.lower.coerceAtLeast(1L), minOf(range.upper, maxFrame, frameLimit).coerceAtLeast(range.lower))
+            }
+        } else supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)
         val minNs = activeRange?.lower?.coerceAtLeast(1L) ?: 1_000_000L
         val maxNs = activeRange?.upper ?: 66_666_666L
         val exposureNs = kotlin.math.exp(kotlin.math.ln(minNs.toDouble()) + norm * (kotlin.math.ln(maxNs.coerceAtLeast(minNs).toDouble()) - kotlin.math.ln(minNs.toDouble()))).toLong()
         formatShutterTime(exposureNs)
     } ?: "AUTO"
     val evButtonValue = formatEvFraction(evNorm)
-    val isoButtonValue = isoNorm?.let { "${(100 + it * 3100).roundToInt()}" } ?: "AUTO"
+    val isoButtonValue = isoNorm?.let {
+        val range = if (selectedCamera2LensId != null) camera2SensitivityRange else null
+        val value = if (range != null) (range.lower + it * (range.upper - range.lower)).roundToInt()
+            else (100 + it * 3100).roundToInt()
+        value.toString()
+    } ?: "AUTO"
     val focusButtonValue = focusNorm?.let { "${(it * 100).roundToInt()}%" } ?: "AF"
     val clipButtonValue = if (currentClipSec == 0) "FREE" else "${currentClipSec}S"
 
@@ -1690,12 +1733,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "SPEED",
                         onDoubleClick = { speedNorm = null },
-                        mainValue = if (selectedCamera2LensId == null) speedButtonValue else "N/A",
-                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.SHUTTER,
-                        isDimmed = selectedCamera2LensId != null || (speedNorm == null && activeDialTarget != DialTarget.SHUTTER),
+                        mainValue = if (selectedCamera2LensId == null || camera2CanSetShutter) speedButtonValue else "N/A",
+                        isSelected = (selectedCamera2LensId == null || camera2CanSetShutter) && activeDialTarget == DialTarget.SHUTTER,
+                        isDimmed = (selectedCamera2LensId != null && !camera2CanSetShutter) || (speedNorm == null && activeDialTarget != DialTarget.SHUTTER),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null) {
+                            if (selectedCamera2LensId == null || camera2CanSetShutter) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.SHUTTER
                                 if (speedNorm == null) speedNorm = 0.35f
@@ -1706,12 +1749,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "EV",
                         onDoubleClick = { evNorm = 0.5f; speedNorm = null; isoNorm = null },
-                        mainValue = if (selectedCamera2LensId == null) evButtonValue else "N/A",
-                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.EV,
-                        isDimmed = selectedCamera2LensId != null,
+                        mainValue = if (selectedCamera2LensId == null || camera2CanSetEv) evButtonValue else "N/A",
+                        isSelected = (selectedCamera2LensId == null || camera2CanSetEv) && activeDialTarget == DialTarget.EV,
+                        isDimmed = selectedCamera2LensId != null && !camera2CanSetEv,
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null) {
+                            if (selectedCamera2LensId == null || camera2CanSetEv) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.EV
                             }
@@ -1721,12 +1764,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "ISO",
                         onDoubleClick = { isoNorm = null },
-                        mainValue = if (selectedCamera2LensId == null) isoButtonValue else "N/A",
-                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.ISO,
-                        isDimmed = selectedCamera2LensId != null || (isoNorm == null && activeDialTarget != DialTarget.ISO),
+                        mainValue = if (selectedCamera2LensId == null || camera2CanSetIso) isoButtonValue else "N/A",
+                        isSelected = (selectedCamera2LensId == null || camera2CanSetIso) && activeDialTarget == DialTarget.ISO,
+                        isDimmed = (selectedCamera2LensId != null && !camera2CanSetIso) || (isoNorm == null && activeDialTarget != DialTarget.ISO),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null) {
+                            if (selectedCamera2LensId == null || camera2CanSetIso) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.ISO
                                 if (isoNorm == null) isoNorm = 0.25f
@@ -1737,12 +1780,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "FOCUS",
                         onDoubleClick = { focusNorm = null },
-                        mainValue = if (selectedCamera2LensId == null) focusButtonValue else "N/A",
-                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.FOCUS,
-                        isDimmed = selectedCamera2LensId != null || (focusNorm == null && activeDialTarget != DialTarget.FOCUS),
+                        mainValue = if (selectedCamera2LensId == null || camera2CanSetFocus) focusButtonValue else "N/A",
+                        isSelected = (selectedCamera2LensId == null || camera2CanSetFocus) && activeDialTarget == DialTarget.FOCUS,
+                        isDimmed = (selectedCamera2LensId != null && !camera2CanSetFocus) || (focusNorm == null && activeDialTarget != DialTarget.FOCUS),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null) {
+                            if (selectedCamera2LensId == null || camera2CanSetFocus) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.FOCUS
                                 if (focusNorm == null) focusNorm = 0.5f
