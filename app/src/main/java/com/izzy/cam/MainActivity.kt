@@ -44,7 +44,6 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.MediaStoreOutputOptions
-import androidx.camera.video.OutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -207,8 +206,8 @@ fun activeLensCharacteristics(
     return try {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val logical = manager.getCameraCharacteristics(logicalCameraId)
-        if (lens.physicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            logical.getPhysicalCameraCharacteristics(lens.physicalCameraId)
+        if (lens.physicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            manager.getCameraCharacteristics(lens.physicalCameraId)
         } else logical
     } catch (_: Exception) {
         null
@@ -289,7 +288,7 @@ fun loadDraftsFromDisk(context: Context): List<RecordedClip> {
                     val filterName = obj.optString("filter", FilmFilter.NATURAL.name)
                     val filter = when (filterName) {
                         "BW" -> FilmFilter.MONOCHROME
-                        "VIVID", "LEICA", "FUJI" -> FilmFilter.VIVID_FILM
+                        "VIVID", "LEICA", "FUJI" -> FilmFilter.NATURAL
                         else -> FilmFilter.entries.firstOrNull { it.name == filterName } ?: FilmFilter.NATURAL
                     }
                     result.add(
@@ -500,8 +499,9 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
                 // IDs also listed as standalone cameras are already represented above.
                 if (physicalId in standaloneIds) continue
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) continue
-                val physicalChars = try { logicalChars.getPhysicalCameraCharacteristics(physicalId) } catch (_: Exception) { null }
-                    ?: continue
+                val physicalChars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try { manager.getCameraCharacteristics(physicalId) } catch (_: Exception) { null }
+                } else logicalChars
                 val physical = readLensMetadata(manager, logicalId, physicalId, physicalChars) ?: continue
                 if (physical.facing != CameraCharacteristics.LENS_FACING_BACK) continue
                 val parent = readLensMetadata(manager, logicalId) ?: continue
@@ -720,25 +720,26 @@ fun VwfndrVueCameraApp() {
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
             "Izzy Cam"
         ).apply { if (!exists()) mkdirs() }
-        val outputOptions: OutputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
-            MediaStoreOutputOptions.Builder(
+            val mediaStoreOptions = MediaStoreOutputOptions.Builder(
                 context.contentResolver,
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             ).setContentValues(values).build()
+            capture.output.prepareRecording(context, mediaStoreOptions)
         } else {
-            FileOutputOptions.Builder(File(legacyDir, fileName)).build()
+            val fileOptions = FileOutputOptions.Builder(File(legacyDir, fileName)).build()
+            capture.output.prepareRecording(context, fileOptions)
         }
 
         isRecording = true
         clipProgress = 0f
-        activeRecording = capture.output
-            .prepareRecording(context, outputOptions)
+        activeRecording = pendingRecording
             .withAudioEnabled()
             .start(ContextCompat.getMainExecutor(context)) { event ->
                 if (event is VideoRecordEvent.Finalize) {
