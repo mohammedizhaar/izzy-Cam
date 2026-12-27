@@ -3,6 +3,7 @@ package com.izzy.cam
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
+import android.media.MediaScannerConnection
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
@@ -39,6 +40,8 @@ import androidx.camera.core.AspectRatio
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.OutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -674,16 +677,28 @@ fun VwfndrVueCameraApp() {
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
         val capture = vc ?: return
-        val draftFile = File(getDraftsDir(context), "draft_${System.currentTimeMillis()}.mp4")
-        val outputOptions = FileOutputOptions.Builder(draftFile).build()
-        val capFilter = activeFilter
-        val capFps = currentFps
-        val cap1080 = is1080p && !currentLens.isMacro
-        val capLens = currentLens.mmLabel
+        val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
+        val legacyDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+            "Izzy Cam"
+        ).apply { if (!exists()) mkdirs() }
+        val outputOptions: OutputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Izzy Cam")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            MediaStoreOutputOptions.Builder(
+                context.contentResolver,
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            ).setContentValues(values).build()
+        } else {
+            FileOutputOptions.Builder(File(legacyDir, fileName)).build()
+        }
 
         isRecording = true
         clipProgress = 0f
-
         activeRecording = capture.output
             .prepareRecording(context, outputOptions)
             .withAudioEnabled()
@@ -691,23 +706,19 @@ fun VwfndrVueCameraApp() {
                 if (event is VideoRecordEvent.Finalize) {
                     isRecording = false
                     clipProgress = 0f
-                    if (!event.hasError() && draftFile.exists() && draftFile.length() > 0L) {
-                        val meta = extractClipMetadata(draftFile)
-                        recordedClips.add(
-                            RecordedClip(
-                                id = System.nanoTime(),
-                                file = draftFile,
-                                filter = capFilter,
-                                targetFps = capFps,
-                                is1080p = cap1080,
-                                lensLabel = capLens,
-                                durationSec = meta.first,
-                                thumbnail = meta.second
+                    if (!event.hasError()) {
+                        val savedUri = event.outputResults.outputUri
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
+                            val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                            context.contentResolver.update(savedUri, ready, null, null)
+                        } else if (savedUri != Uri.EMPTY) {
+                            MediaScannerConnection.scanFile(
+                                context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
                             )
-                        )
-                        saveDraftsManifest(context, recordedClips)
+                        }
+                        Toast.makeText(context, "Clip saved to Movies/Izzy Cam", Toast.LENGTH_SHORT).show()
                     } else {
-                        draftFile.delete()
+                        Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
                     }
                     if (resumeAfterLensSwitch) {
                         resumeAfterLensSwitch = false
@@ -721,13 +732,19 @@ fun VwfndrVueCameraApp() {
         val capture = imageCapture ?: return
         if (isCapturingPhoto || isRecording) return
         isCapturingPhoto = true
-        val name = "VWFNDR_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.jpg"
+        val name = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.jpg"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/VWFNDR")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Izzy Cam")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
+            } else {
+                val legacyDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "Izzy Cam"
+                ).apply { if (!exists()) mkdirs() }
+                put(MediaStore.Images.Media.DATA, File(legacyDir, name).absolutePath)
             }
         }
         val output = ImageCapture.OutputFileOptions.Builder(
@@ -781,7 +798,7 @@ fun VwfndrVueCameraApp() {
                     isCapturingPhoto = false
                     Toast.makeText(
                         context,
-                        if (filtered) "Photo saved to Pictures/VWFNDR" else "Photo saved; filter processing failed",
+                        if (filtered) "Photo saved to Pictures/Izzy Cam" else "Photo saved; filter processing failed",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
