@@ -1188,7 +1188,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode, cameraRestartToken) {
+    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
