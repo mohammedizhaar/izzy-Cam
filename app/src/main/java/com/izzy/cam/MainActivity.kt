@@ -445,7 +445,7 @@ private fun probeCameraXPhysicalInventory(provider: ProcessCameraProvider): List
     val results = mutableListOf<CameraXPhysicalDiagnostic>()
     provider.availableCameraInfos.forEach { parentInfo ->
         val parentId = runCatching { Camera2CameraInfo.from(parentInfo).cameraId }
-            .getOrElse { "Unknown parent (\${parentInfo.hashCode()})" }
+            .getOrElse { "Unknown parent (${parentInfo.hashCode()})" }
         val logicalSupported = runCatching { parentInfo.isLogicalMultiCameraSupported }.getOrDefault(false)
         val physicalInfos = runCatching { parentInfo.physicalCameraInfos }.getOrDefault(emptySet())
         if (physicalInfos.isEmpty()) {
@@ -2216,7 +2216,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     Text("gallery", color = TextBright, fontSize = 32.sp, fontWeight = FontWeight.Light)
-                    Text("\${media.size} PHOTOS & CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("${media.size} PHOTOS & CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("CAMERA  ✕", color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onClose() }.padding(8.dp))
             }
@@ -2423,7 +2423,7 @@ fun CameraSettingsPage(
                     Text("CameraX ID: $cameraId", color = TextBright, fontSize = 11.sp)
                 }
             }
-            Text("CAMERAX PHYSICAL CAMERA DIAGNOSTICS • \${cameraXPhysicalInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("CAMERAX PHYSICAL CAMERA DIAGNOSTICS • ${cameraXPhysicalInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Read-only physical CameraInfo returned by CameraX 1.4+. No camera is opened and the active preview is not rebound.", color = TextDim, fontSize = 10.sp)
             if (cameraXPhysicalInventory.isEmpty()) {
                 Text("CameraX physical-camera query has not returned results.", color = TextDim, fontSize = 10.sp)
@@ -2435,13 +2435,13 @@ fun CameraSettingsPage(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            if (physical.physicalCameraId == null) "PARENT \${physical.parentCameraId} • NO PHYSICAL CHILDREN RETURNED"
-                            else "PHYSICAL \${physical.physicalCameraId} • PARENT \${physical.parentCameraId}",
+                            if (physical.physicalCameraId == null) "PARENT ${physical.parentCameraId} • NO PHYSICAL CHILDREN RETURNED"
+                            else "PHYSICAL ${physical.physicalCameraId} • PARENT ${physical.parentCameraId}",
                             color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
                         )
-                        Text("Logical multi-camera supported: \${physical.logicalMultiCameraSupported} • Facing: \${physical.facing}", color = TextDim, fontSize = 9.sp)
-                        Text("Focal lengths: \${physical.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "\${it}mm" } ?: "Not reported"} • Min focus: \${physical.minimumFocusDistance?.toString() ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
-                        Text("Pixels: \${physical.pixelWidth?.let { "\${it}×\${physical.pixelHeight}" } ?: "Not reported"} • Sensor: \${physical.sensorWidthMm?.let { "\${it}×\${physical.sensorHeightMm} mm" } ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
+                        Text("Logical multi-camera supported: ${physical.logicalMultiCameraSupported} • Facing: ${physical.facing}", color = TextDim, fontSize = 9.sp)
+                        Text("Focal lengths: ${physical.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"} • Min focus: ${physical.minimumFocusDistance?.toString() ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
+                        Text("Pixels: ${physical.pixelWidth?.let { "${it}×${physical.pixelHeight}" } ?: "Not reported"} • Sensor: ${physical.sensorWidthMm?.let { "${it}×${physical.sensorHeightMm} mm" } ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
                     }
                 }
             }
