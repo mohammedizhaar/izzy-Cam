@@ -912,7 +912,8 @@ fun VwfndrVueCameraApp() {
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
-    var orientationLock by remember { mutableStateOf("AUTO") }
+    var orientationLock by remember { mutableStateOf(lensPreferences.getString("orientation_lock", "AUTO") ?: "AUTO") }
+    LaunchedEffect(orientationLock) { lensPreferences.edit().putString("orientation_lock", orientationLock).apply() }
     var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
     var cameraTargetRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
     val landscapePreviewRotation = when {
@@ -944,11 +945,14 @@ fun VwfndrVueCameraApp() {
         onDispose { listener.disable() }
     }
 
-    var is1080p by remember { mutableStateOf(true) }
     val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
-    var fpsIdx by remember { mutableIntStateOf(4) }
     val clipDurations = listOf(1, 2, 3, 5, 8, 10, 15, 30, 0)
-    var clipDurIdx by remember { mutableIntStateOf(2) }
+    var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", true)) }
+    var fpsIdx by remember { mutableIntStateOf(fpsOptions.indexOf(lensPreferences.getInt("default_fps", 24)).takeIf { it >= 0 } ?: 4) }
+    var clipDurIdx by remember { mutableIntStateOf(clipDurations.indexOf(lensPreferences.getInt("default_clip_seconds", 3)).takeIf { it >= 0 } ?: 2) }
+    LaunchedEffect(is1080p) { lensPreferences.edit().putBoolean("default_1080p", is1080p).apply() }
+    LaunchedEffect(fpsIdx) { lensPreferences.edit().putInt("default_fps", fpsOptions[fpsIdx.coerceIn(fpsOptions.indices)]).apply() }
+    LaunchedEffect(clipDurIdx) { lensPreferences.edit().putInt("default_clip_seconds", clipDurations[clipDurIdx.coerceIn(clipDurations.indices)]).apply() }
 
     var camera by remember { mutableStateOf<Camera?>(null) }
     var previewUseCase by remember { mutableStateOf<Preview?>(null) }
@@ -1062,22 +1066,51 @@ fun VwfndrVueCameraApp() {
                 put(MediaStore.Images.Media.DATA, File(legacyDir, name).absolutePath)
             }
         }
-        val output = ImageCapture.OutputFileOptions.Builder(
-            context.contentResolver,
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            values
-        ).build()
+        // Stage the JPEG privately before publishing it through MediaStore.
+        // The CameraX video pipeline is not changed.
+        val temporaryPhoto = File(context.cacheDir, "still_" + System.currentTimeMillis() + ".jpg")
+        val output = ImageCapture.OutputFileOptions.Builder(temporaryPhoto).build()
         capture.takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                val uri = result.savedUri
-                if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                    context.contentResolver.update(uri, ready, null, null)
+                var saved = false
+                try {
+                    val header = ByteArray(2)
+                    temporaryPhoto.inputStream().use { input ->
+                        if (input.read(header) == 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                    ?: throw IllegalStateException("Could not create photo entry")
+                                try {
+                                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                                        temporaryPhoto.inputStream().use { inputStream -> inputStream.copyTo(outputStream) }
+                                    } ?: throw IllegalStateException("Could not write photo")
+                                    val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                                    context.contentResolver.update(uri, ready, null, null)
+                                    saved = true
+                                } catch (error: Exception) {
+                                    context.contentResolver.delete(uri, null, null)
+                                    throw error
+                                }
+                            } else {
+                                val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
+                                    .apply { if (!exists()) mkdirs() }
+                                val destination = File(directory, name)
+                                temporaryPhoto.copyTo(destination, overwrite = true)
+                                MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("image/jpeg"), null)
+                                saved = true
+                            }
+                        } else throw IllegalStateException("Camera returned an invalid JPEG")
+                    }
+                } catch (error: Exception) {
+                    Toast.makeText(context, "Photo save failed: " + error.message, Toast.LENGTH_LONG).show()
+                } finally {
+                    temporaryPhoto.delete()
+                    isCapturingPhoto = false
                 }
-                isCapturingPhoto = false
-                Toast.makeText(context, "Photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                if (saved) Toast.makeText(context, "Photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
             }
             override fun onError(exception: ImageCaptureException) {
+                temporaryPhoto.delete()
                 isCapturingPhoto = false
                 Toast.makeText(context, "Photo failed: ${exception.message}", Toast.LENGTH_LONG).show()
             }
@@ -1927,9 +1960,10 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 
 @Composable
 fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
-    val todayClips by produceState(initialValue = emptyList<GalleryMedia>(), context) {
+    val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
         value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context) }
     }
+    val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     LaunchedEffect(todayClips) {
         clips.clear()
@@ -1938,7 +1972,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
-    var previewFile by remember { mutableStateOf<File?>(null) }
+    val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
+    val cachedPreview = remember(context) { File(context.cacheDir, "izzy_moments_today.mp4") }
+    var previewFile by remember { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
     var isBuilding by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var buildError by remember { mutableStateOf<String?>(null) }
@@ -1947,33 +1983,45 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
 
-    LaunchedEffect(clipSignature, todayClips) {
+    LaunchedEffect(loadedTodayClips, clipSignature) {
+        if (loadedTodayClips == null) return@LaunchedEffect
+        if (todayClips.isNotEmpty() && clips.isEmpty()) return@LaunchedEffect
         if (todayClips.isEmpty() || clips.isEmpty()) {
             renderVersion += 1
-            previewFile?.delete()
             previewFile = null
+            cachedPreview.delete()
+            momentsPreferences.edit().remove("clip_signature").apply()
             isBuilding = false
             buildError = null
-        } else {
+        } else if (momentsPreferences.getString("clip_signature", null) != clipSignature || !cachedPreview.exists() || cachedPreview.length() == 0L) {
             renderVersion += 1
             val version = renderVersion
-            val output = File(context.cacheDir, "izzy_moments_preview_${version}.mp4")
+            val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
             renderMomentsMontage(context, clips.toList(), output) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
-                        previewFile?.takeIf { it != output }?.delete()
-                        previewFile = output
+                        runCatching {
+                            output.copyTo(cachedPreview, overwrite = true)
+                            momentsPreferences.edit().putString("clip_signature", clipSignature).apply()
+                            output.delete()
+                            previewFile = cachedPreview
+                        }.onFailure {
+                            output.delete()
+                            buildError = it.message ?: "Preview cache failed."
+                        }
                     } else {
                         output.delete()
                         buildError = error
                     }
-                } else {
-                    output.delete()
-                }
+                } else output.delete()
             }
+        } else {
+            previewFile = cachedPreview
+            isBuilding = false
+            buildError = null
         }
     }
 
@@ -2657,177 +2705,218 @@ fun VueVlogEditorScreen(
     isExporting: Boolean,
     onReorder: (Int, Int) -> Unit,
     onDeleteClip: (Int) -> Unit,
+    onTrimClip: (Int, Long, Long) -> Unit,
     onClose: () -> Unit,
     onExport: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val itemWidthPx = with(density) { 112.dp.toPx() }
-    var draggedIndex by remember { mutableStateOf<Int?>(null) }
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    val context = LocalContext.current
+    var selectedIndex by remember(clips.size) { mutableIntStateOf(0) }
+    var activeTool by remember { mutableStateOf("CLIPS") }
+    var trimStart by remember { mutableLongStateOf(0L) }
+    var trimEnd by remember { mutableLongStateOf(0L) }
+    var dragHandle by remember { mutableIntStateOf(0) }
+    val selected = clips.getOrNull(selectedIndex)
+    val durationMs = selected?.let { (it.durationSec * 1000f).toLong().coerceAtLeast(1L) } ?: 1L
+    val effectiveEnd = selected?.let { if (it.trimEndMs < 0L) durationMs else it.trimEndMs.coerceIn(1L, durationMs) } ?: 1L
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BgBlack)
-    ) {
+    LaunchedEffect(selected?.id, selected?.trimStartMs, selected?.trimEndMs) {
+        if (selected != null) {
+            trimStart = selected.trimStartMs.coerceIn(0L, durationMs - 1L)
+            trimEnd = effectiveEnd
+        }
+    }
+
+    val filmstrip by produceState<List<Bitmap?>>(initialValue = emptyList(), selected?.file) {
+        val file = selected?.file
+        value = if (file == null) emptyList() else withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(file.absolutePath)
+                val durationUs = durationMs * 1000L
+                (0 until 7).map { index ->
+                    retriever.getFrameAtTime((durationUs * index / 6L).coerceIn(0L, durationUs), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            } catch (_: Exception) {
+                listOf(selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail, selected?.thumbnail)
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(BgBlack)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp)
-                .padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "← CAM",
-                color = TextBright,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                modifier = Modifier
-                    .clickable(enabled = !isExporting) { onClose() }
-                    .padding(vertical = 10.dp)
-            )
-            Text(
-                text = "${clips.size} CLIPS",
-                color = TextDim,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            )
+            Text("← CAM", color = TextBright, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                modifier = Modifier.clickable(enabled = !isExporting) { onClose() }.padding(vertical = 10.dp))
+            Text("${clips.size} CLIPS", color = TextDim, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
+                Modifier.clip(RoundedCornerShape(5.dp))
                     .background(if (clips.isNotEmpty() && !isExporting) NeonLime else CellSurface)
                     .clickable(enabled = clips.isNotEmpty() && !isExporting) { onExport() }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                    .padding(horizontal = 15.dp, vertical = 9.dp)
             ) {
-                Text(
-                    text = if (isExporting) "EXPORTING..." else "EXPORT",
-                    color = if (clips.isNotEmpty() && !isExporting) Color.Black else TextDim,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
+                Text(if (isExporting) "EXPORTING…" else "EXPORT", color = if (clips.isNotEmpty() && !isExporting) Color.Black else TextDim,
+                    fontWeight = FontWeight.Bold, fontSize = 11.sp)
             }
         }
 
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(CellSurface),
+            Modifier.weight(1f).fillMaxWidth().background(Color(0xFF080809))
+                .pointerInput(Unit) {
+                    var totalDx = 0f
+                    detectDragGestures(
+                        onDragStart = { totalDx = 0f },
+                        onDrag = { change, amount -> totalDx += amount.x; change.consume() },
+                        onDragEnd = { if (totalDx > 88.dp.toPx()) onClose() }
+                    )
+                },
             contentAlignment = Alignment.Center
         ) {
-            if (clips.isEmpty()) {
-                Text(
-                    text = "NO CLIPS YET",
-                    color = TextDim,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            if (selected == null) {
+                Text("NO CLIPS YET", color = TextDim, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             } else {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    itemsIndexed(clips, key = { _, clip -> clip.id }) { idx, clip ->
-                        val isBeingDragged = draggedIndex == idx
-                        Box(
-                            modifier = Modifier
-                                .width(104.dp)
-                                .height(156.dp)
-                                .offset(
-                                    x = if (isBeingDragged) with(density) { dragOffsetX.toDp() } else 0.dp
-                                )
-                                .clip(RoundedCornerShape(7.dp))
-                                .border(
-                                    width = if (isBeingDragged) 2.dp else 1.dp,
-                                    color = if (isBeingDragged) NeonLime else GridLine,
-                                    shape = RoundedCornerShape(7.dp)
-                                )
-                                .background(BgBlack)
-                                .pointerInput(clips.size) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            draggedIndex = idx
-                                            dragOffsetX = 0f
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            dragOffsetX += dragAmount.x
-                                            val current = draggedIndex ?: return@detectDragGestures
-                                            if (dragOffsetX > itemWidthPx * 0.55f && current < clips.lastIndex) {
-                                                onReorder(current, current + 1)
-                                                draggedIndex = current + 1
-                                                dragOffsetX = 0f
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            } else if (dragOffsetX < -itemWidthPx * 0.55f && current > 0) {
-                                                onReorder(current, current - 1)
-                                                draggedIndex = current - 1
-                                                dragOffsetX = 0f
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            draggedIndex = null
-                                            dragOffsetX = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggedIndex = null
-                                            dragOffsetX = 0f
-                                        }
-                                    )
+                GalleryVideoPlayer(
+                    context,
+                    GalleryMedia(Uri.fromFile(selected.file), "video/mp4", selected.file.name, 0L, durationMs)
+                )
+            }
+        }
+
+        if (activeTool == "TRIM" && selected != null) {
+            Column(Modifier.fillMaxWidth().background(Color(0xFF111114)).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("TRIM", color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                        Text("✕", color = TextBright, fontSize = 20.sp, modifier = Modifier.clickable {
+                            trimStart = selected.trimStartMs.coerceAtLeast(0L)
+                            trimEnd = effectiveEnd
+                            activeTool = "CLIPS"
+                        }.padding(horizontal = 4.dp))
+                        Text("✓", color = NeonLime, fontSize = 20.sp, modifier = Modifier.clickable {
+                            val minimumSpan = 500L.coerceAtMost(durationMs)
+                            val safeStart = trimStart.coerceIn(0L, (durationMs - minimumSpan).coerceAtLeast(0L))
+                            val safeEnd = trimEnd.coerceIn((safeStart + minimumSpan).coerceAtMost(durationMs), durationMs)
+                            onTrimClip(selectedIndex, safeStart, safeEnd)
+                            activeTool = "CLIPS"
+                        }.padding(horizontal = 4.dp))
+                    }
+                }
+                Box(
+                    Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(5.dp)).background(CellSurface)
+                        .pointerInput(selected.id, durationMs, trimStart, trimEnd) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    val sx = trimStart.toFloat() / durationMs * size.width
+                                    val ex = trimEnd.toFloat() / durationMs * size.width
+                                    dragHandle = if (kotlin.math.abs(point.x - sx) <= kotlin.math.abs(point.x - ex)) 1 else 2
+                                },
+                                onDrag = { change, _ ->
+                                    val position = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val value = (position * durationMs).toLong()
+                                    if (dragHandle == 1) trimStart = value.coerceIn(0L, (trimEnd - 500L).coerceAtLeast(0L))
+                                    else trimEnd = value.coerceIn((trimStart + 500L).coerceAtMost(durationMs), durationMs)
+                                    change.consume()
                                 }
-                        ) {
-                            if (clip.thumbnail != null) {
-                                Image(
-                                    bitmap = clip.thumbnail.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .background(if (isBeingDragged) NeonLime else Color.Black.copy(alpha = 0.78f))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "${idx + 1}",
-                                    color = if (isBeingDragged) Color.Black else TextBright,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(25.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.82f))
-                                    .clickable(enabled = !isExporting) {
-                                        onDeleteClip(idx)
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("×", color = RecRed, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Text(
-                                text = String.format(Locale.US, "%.1fs", clip.durationSec),
-                                color = TextBright,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .background(Color.Black.copy(alpha = 0.78f))
-                                    .padding(horizontal = 5.dp, vertical = 3.dp)
                             )
                         }
+                ) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        filmstrip.forEach { frame ->
+                            Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) {
+                                if (frame != null) Image(frame.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                    Canvas(Modifier.fillMaxSize()) {
+                        val sx = trimStart.toFloat() / durationMs * size.width
+                        val ex = trimEnd.toFloat() / durationMs * size.width
+                        drawRect(Color.Black.copy(alpha = 0.48f), Offset.Zero, androidx.compose.ui.geometry.Size(sx, size.height))
+                        drawRect(Color.Black.copy(alpha = 0.48f), Offset(ex, 0f), androidx.compose.ui.geometry.Size(size.width - ex, size.height))
+                        drawLine(NeonLime, Offset(sx, 0f), Offset(sx, size.height), 4.dp.toPx())
+                        drawLine(NeonLime, Offset(ex, 0f), Offset(ex, size.height), 4.dp.toPx())
+                        drawLine(Color.White, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.dp.toPx())
+                        drawCircle(NeonLime, 7.dp.toPx(), Offset(sx, size.height / 2f))
+                        drawCircle(NeonLime, 7.dp.toPx(), Offset(ex, size.height / 2f))
+                    }
+                }
+                Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+                    val seconds = (durationMs / 1000L).coerceAtLeast(1L)
+                    val count = seconds.coerceAtMost(30L).toInt()
+                    for (i in 0..count) {
+                        val x = size.width * i / count.coerceAtLeast(1)
+                        val major = i % 5 == 0
+                        drawLine(TextDim, Offset(x, 0f), Offset(x, if (major) 12.dp.toPx() else 6.dp.toPx()), 1.dp.toPx())
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("IN  ${String.format(Locale.US, "%.1f", trimStart / 1000f)}s", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("OUT  ${String.format(Locale.US, "%.1f", trimEnd / 1000f)}s", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("Drag either handle to set the cut. Original clip stays unchanged.", color = TextDim, fontSize = 9.sp)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                listOf("CLIPS", "TRIM", "FILTER", "MUSIC", "SPEED").forEach { tool ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            activeTool = tool
+                            if (tool == "TRIM" && selected != null) {
+                                trimStart = selected.trimStartMs.coerceAtLeast(0L)
+                                trimEnd = effectiveEnd
+                            }
+                        }.padding(horizontal = 5.dp, vertical = 6.dp)) {
+                        Text(tool, color = if (activeTool == tool) NeonLime else TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        if (activeTool == tool) Spacer(Modifier.padding(top = 4.dp).width(18.dp).height(2.dp).background(NeonLime))
+                    }
+                }
+            }
+            Text(
+                when (activeTool) {
+                    "FILTER" -> "FILTERS COMING LATER"
+                    "MUSIC" -> "MUSIC TOOLS COMING LATER"
+                    "SPEED" -> "SPEED CONTROL COMING LATER"
+                    else -> "PLAYBACK"
+                },
+                color = TextDim, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp)
+            )
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().height(132.dp).padding(bottom = 8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
+                    Box(
+                        Modifier.width(78.dp).height(112.dp).clip(RoundedCornerShape(5.dp))
+                            .border(if (selectedIndex == index) 2.dp else 1.dp, if (selectedIndex == index) NeonLime else GridLine)
+                            .background(CellSurface)
+                            .clickable { selectedIndex = index; activeTool = "CLIPS" }
+                            .pointerInput(clips.size, index) {
+                                detectDragGestures(
+                                    onDragStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        if (amount.x > 22.dp.toPx() && index < clips.lastIndex) onReorder(index, index + 1)
+                                        else if (amount.x < -22.dp.toPx() && index > 0) onReorder(index, index - 1)
+                                    }
+                                )
+                            }
+                    ) {
+                        if (clip.thumbnail != null) Image(clip.thumbnail.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Text("${index + 1}", color = TextBright, fontSize = 10.sp, modifier = Modifier.align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.7f)).padding(4.dp))
+                        Text("×", color = RecRed, fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd).clickable {
+                            onDeleteClip(index)
+                            if (selectedIndex >= clips.size - 1) selectedIndex = (clips.size - 2).coerceAtLeast(0)
+                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        Text(String.format(Locale.US, "%.1fs", clip.durationSec), color = TextBright, fontSize = 9.sp,
+                            modifier = Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha = 0.75f)).padding(4.dp))
                     }
                 }
             }
