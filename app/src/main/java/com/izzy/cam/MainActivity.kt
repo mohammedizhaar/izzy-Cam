@@ -1054,12 +1054,10 @@ fun VwfndrVueCameraApp() {
         }
     }
     val camera2TextureView = remember { TextureView(context) }
-    var camera2Status by remember { mutableStateOf("") }
     val camera2Controller = remember {
         Camera2DirectCaptureController(
             context,
             { message ->
-                camera2Status = message
                 if (message.contains("failed", true) || message.contains("unavailable", true) || message.contains("error", true)) {
                     ContextCompat.getMainExecutor(context).execute {
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -1081,7 +1079,6 @@ fun VwfndrVueCameraApp() {
         val id = selectedCamera2LensId
         if (id == null) {
             camera2Controller.close()
-            camera2Status = ""
         } else if (camera2TextureView.isAvailable) {
             camera2Controller.open(id, camera2TextureView)
         }
