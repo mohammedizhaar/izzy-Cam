@@ -1702,6 +1702,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         clips.addAll(todayClips.map { MomentClip(it) })
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
+    var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
+    var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     var isBuilding by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
@@ -1713,6 +1715,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
     LaunchedEffect(clipSignature, todayClips) {
         if (todayClips.isEmpty() || clips.isEmpty()) {
+            renderVersion += 1
             previewFile?.delete()
             previewFile = null
             isBuilding = false
@@ -1865,7 +1868,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 }
                                 Text("TRIM", color = TextBright, fontSize = 8.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                                        .clickable { selectedClipIndex = index }.padding(horizontal = 7.dp, vertical = 5.dp))
+                                        .clickable {
+                                        selectedClipIndex = index
+                                        editingTrimStartMs = clip.trimStartMs.toFloat()
+                                        editingTrimEndMs = clip.trimEndMs.toFloat()
+                                    }.padding(horizontal = 7.dp, vertical = 5.dp))
                                 Text("×", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.75f), CircleShape)
                                         .clickable {
@@ -1889,29 +1896,30 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("TRIM CLIP", color = TextBright, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Text("DONE", color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { selectedClipIndex = -1 }.padding(6.dp))
+                        modifier = Modifier.clickable {
+                            val index = selectedClipIndex
+                            val current = clips.getOrNull(index)
+                            if (current != null) {
+                                clips[index] = current.copy(
+                                    trimStartMs = editingTrimStartMs.toLong().coerceAtLeast(0L),
+                                    trimEndMs = editingTrimEndMs.toLong().coerceAtLeast(editingTrimStartMs.toLong() + 500L)
+                                        .coerceAtMost(current.media.durationMs)
+                                )
+                            }
+                            selectedClipIndex = -1
+                        }.padding(6.dp))
                 }
-                Text("IN  •  ${clip.trimStartMs / 1000f}s", color = TextDim, fontSize = 10.sp)
+                Text("IN  •  ${editingTrimStartMs / 1000f}s", color = TextDim, fontSize = 10.sp)
                 Slider(
-                    value = clip.trimStartMs.toFloat().coerceIn(0f, clip.media.durationMs.toFloat()),
-                    onValueChange = { value ->
-                        val index = selectedClipIndex
-                        val current = clips.getOrNull(index) ?: return@Slider
-                        val nextStart = value.toLong().coerceAtMost((current.trimEndMs - 500L).coerceAtLeast(0L))
-                        clips[index] = current.copy(trimStartMs = nextStart)
-                    },
-                    valueRange = 0f..(clip.trimEndMs - 500L).coerceAtLeast(1L).toFloat()
+                    value = editingTrimStartMs.coerceIn(0f, (editingTrimEndMs - 500f).coerceAtLeast(0f)),
+                    onValueChange = { value -> editingTrimStartMs = value.coerceAtMost(editingTrimEndMs - 500f) },
+                    valueRange = 0f..(editingTrimEndMs - 500f).coerceAtLeast(1f)
                 )
-                Text("OUT  •  ${clip.trimEndMs / 1000f}s", color = TextDim, fontSize = 10.sp)
+                Text("OUT  •  ${editingTrimEndMs / 1000f}s", color = TextDim, fontSize = 10.sp)
                 Slider(
-                    value = clip.trimEndMs.toFloat().coerceIn(1f, clip.media.durationMs.toFloat().coerceAtLeast(1f)),
-                    onValueChange = { value ->
-                        val index = selectedClipIndex
-                        val current = clips.getOrNull(index) ?: return@Slider
-                        val nextEnd = value.toLong().coerceAtLeast(current.trimStartMs + 500L).coerceAtMost(current.media.durationMs)
-                        clips[index] = current.copy(trimEndMs = nextEnd)
-                    },
-                    valueRange = (clip.trimStartMs + 500L).coerceAtMost(clip.media.durationMs - 1L).coerceAtLeast(0L).toFloat()..clip.media.durationMs.toFloat().coerceAtLeast(1f)
+                    value = editingTrimEndMs.coerceIn(editingTrimStartMs + 500f, clip.media.durationMs.toFloat().coerceAtLeast(editingTrimStartMs + 500f)),
+                    onValueChange = { value -> editingTrimEndMs = value.coerceAtLeast(editingTrimStartMs + 500f) },
+                    valueRange = (editingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()).coerceAtLeast(1f)..clip.media.durationMs.toFloat().coerceAtLeast(1f)
                 )
                 Text("The original gallery clip is never changed.", color = TextDim, fontSize = 9.sp)
             }
