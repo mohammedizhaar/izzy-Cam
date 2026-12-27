@@ -668,8 +668,8 @@ private fun readLensMetadata(
     }
 }
 
-private fun focalLabel(mm: Float): String =
-    if (mm > 0f) "${mm.roundToInt()}MM" else "LENS"
+private fun focalLabel(mm: Float, fallback: String = "LENS"): String =
+    if (mm > 0f) "${mm.roundToInt()}MM" else fallback
 
 private fun lensPreferenceKey(lens: DetectedLens): String =
     "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}"
@@ -788,8 +788,17 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
             metadata == primaryBack -> "MAIN"
             else -> "WIDE"
         }
-        val mm = focalLabel(metadata.equivalentFocalLengthMm)
-        val label = if (isMacro) "MACRO $mm" else mm
+        // Prefer the reported 35mm-equivalent focal length. If the OEM omits
+        // focal metadata, retain a useful lens-type label instead of showing
+        // the generic "LENS" placeholder for a known ultra-wide or macro.
+        val missingFocalFallback = when {
+            isMacro -> "MACRO"
+            isUltraWide -> "UW"
+            isTele -> "TELE"
+            else -> "LENS"
+        }
+        val mm = focalLabel(metadata.equivalentFocalLengthMm, missingFocalFallback)
+        val label = if (isMacro && mm.endsWith("MM")) "MACRO $mm" else mm
         detected.add(
             DetectedLens(
                 cameraId = metadata.cameraId,
@@ -810,7 +819,7 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         detected.add(
             DetectedLens(
                 cameraId = metadata.cameraId,
-                mmLabel = focalLabel(metadata.equivalentFocalLengthMm),
+                mmLabel = focalLabel(metadata.equivalentFocalLengthMm, "FRONT"),
                 subLabel = "FRONT",
                 isFront = true,
                 isMacro = false,
@@ -828,7 +837,7 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         detected.add(
             DetectedLens(
                 cameraId = primaryBack.cameraId,
-                mmLabel = focalLabel(twoXEquivalent),
+                mmLabel = focalLabel(twoXEquivalent, "2X"),
                 subLabel = "2X DIGITAL",
                 isFront = false,
                 isMacro = false,
