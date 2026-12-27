@@ -140,25 +140,7 @@ enum class FilmFilter(
         0f, 1f, 0f, 0f,
         0f, 0f, 1f, 0f,
         0f, 0f, 0f, 1f
-    )),
-    NIHON("NIHON", Color.Transparent, floatArrayOf(
-        0.865f, 0.045f, 0.020f, 0.006f,
-        0.018f, 0.925f, 0.060f, 0.012f,
-        0.028f, 0.095f, 1.105f, 0.045f,
-        0f, 0f, 0f, 1f
-    ), "nihon.cube"),
-    VIVID_FILM("VIVID", Color.Transparent, floatArrayOf(
-        1.12f, 0.025f, -0.015f, 0f,
-        0.015f, 1.08f, 0.005f, 0f,
-        -0.025f, 0.015f, 1.04f, 0f,
-        0.012f, 0.008f, -0.008f, 1f
-    ), "vivid.cube"),
-    FILM("FILM", Color.Transparent, floatArrayOf(
-        1f, 0f, 0f, 0f,
-        0f, 1f, 0f, 0f,
-        0f, 0f, 1f, 0f,
-        0f, 0f, 0f, 1f
-    ), "film.cube")
+    ))
 }
 
 data class DetectedLens(
@@ -210,12 +192,15 @@ fun activeLensCharacteristics(
     camera: Camera?,
     lens: DetectedLens
 ): CameraCharacteristics? {
-    val cameraId = lens.physicalCameraId
-        ?: camera?.let { Camera2CameraInfo.from(it.cameraInfo).cameraId }
-        ?: return null
+    val logicalCameraId = lens.cameraId.ifBlank {
+        camera?.let { Camera2CameraInfo.from(it.cameraInfo).cameraId } ?: return null
+    }
     return try {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        manager.getCameraCharacteristics(cameraId)
+        val logical = manager.getCameraCharacteristics(logicalCameraId)
+        if (lens.physicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            logical.getPhysicalCameraCharacteristics(lens.physicalCameraId)
+        } else logical
     } catch (_: Exception) {
         null
     }
@@ -419,10 +404,11 @@ private data class LensMetadata(
 private fun readLensMetadata(
     manager: CameraManager,
     cameraId: String,
-    physicalCameraId: String? = null
+    physicalCameraId: String? = null,
+    characteristicsOverride: CameraCharacteristics? = null
 ): LensMetadata? {
     return try {
-        val chars = manager.getCameraCharacteristics(cameraId)
+        val chars = characteristicsOverride ?: manager.getCameraCharacteristics(cameraId)
         val facing = chars.get(CameraCharacteristics.LENS_FACING) ?: return null
         val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
         // Ignore depth-only auxiliary sensors; they are not usable color cameras.
@@ -504,8 +490,10 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
             for (physicalId in physicalIds) {
                 // IDs also listed as standalone cameras are already represented above.
                 if (physicalId in standaloneIds) continue
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) continue
-                val physical = readLensMetadata(manager, physicalId, physicalId) ?: continue
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) continue
+                val physicalChars = try { logicalChars.getPhysicalCameraCharacteristics(physicalId) } catch (_: Exception) { null }
+                    ?: continue
+                val physical = readLensMetadata(manager, logicalId, physicalId, physicalChars) ?: continue
                 if (physical.facing != CameraCharacteristics.LENS_FACING_BACK) continue
                 val parent = readLensMetadata(manager, logicalId) ?: continue
                 // The logical camera is the CameraX-bindable ID. Optical switching is
@@ -546,7 +534,7 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         val isMacro = metadata.megapixels in 0.5f..4.5f &&
             (metadata.minFocusDiopters >= 10f ||
                 primaryEq <= 0f ||
-                metadata.equivalentFocalLengthMm >= primaryEq * 0.72f)
+                metadata.equivalentFocalLengthMm >= primaryEq * 0.90f)
         val isUltraWide = !isMacro && primaryEq > 0f && metadata.equivalentFocalLengthMm < primaryEq * 0.78f
         val isTele = !isMacro && primaryEq > 0f && metadata.equivalentFocalLengthMm > primaryEq * 1.25f
         val tag = when {
