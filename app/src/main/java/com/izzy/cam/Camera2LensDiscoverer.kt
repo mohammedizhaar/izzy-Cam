@@ -45,7 +45,7 @@ data class Camera2DiscoveryReport(
 
 object Camera2LensDiscoverer {
     // Experimental candidates only. These are not documented Android camera IDs.
-    private val candidateIds = ((0..10).map(Int::toString) +
+    private val candidateIds = ((0..10).map { it.toString() } +
         listOf("20", "21", "22", "23", "24", "40", "41", "50", "100", "101"))
         .distinct()
 
