@@ -548,7 +548,6 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         .maxByOrNull { it.megapixels }
         ?: backMetadata.maxByOrNull { it.megapixels }
     val primaryEq = primaryBack?.equivalentFocalLengthMm ?: 0f
-
     // Create one tile per real rear camera. Physical children of logical cameras use
     // their parent ID and an optical zoom ratio; standalone IDs bind directly.
     for (metadata in backMetadata.distinctBy { it.cameraId to it.physicalCameraId }) {
@@ -1097,8 +1096,7 @@ fun VwfndrVueCameraApp() {
             .fillMaxSize()
             .background(BgBlack)
             .systemBarsPadding()
-            .pointerInput(showGallery, isRecording) {
-                awaitEachGesture {
+            .pointerInput(showGallery, isRecording) {                awaitEachGesture {
                     val down = awaitFirstDown(
                         requireUnconsumed = false,
                         pass = PointerEventPass.Initial
@@ -1528,16 +1526,55 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
 }
 
 private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? = try {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.contentResolver.loadThumbnail(item.uri, android.util.Size(360, 360), null)
-    else if (item.mimeType.startsWith("video/")) MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
-    else MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Images.Thumbnails.MINI_KIND, null)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        context.contentResolver.loadThumbnail(item.uri, android.util.Size(720, 720), null)
+    } else if (item.mimeType.startsWith("video/")) {
+        MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
+    } else {
+        MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Images.Thumbnails.MINI_KIND, null)
+    }
+} catch (_: Exception) { null }
+
+private fun loadFullGalleryImage(context: Context, uri: Uri): Bitmap? = try {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+        android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val sourceWidth = info.size.width.coerceAtLeast(1)
+            val sourceHeight = info.size.height.coerceAtLeast(1)
+            val scale = minOf(1f, 3072f / maxOf(sourceWidth, sourceHeight).toFloat())
+            decoder.setTargetSize(
+                (sourceWidth * scale).roundToInt().coerceAtLeast(1),
+                (sourceHeight * scale).roundToInt().coerceAtLeast(1)
+            )
+        }
+    } else {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            android.graphics.BitmapFactory.decodeStream(input)
+        }
+    }
 } catch (_: Exception) { null }
 
 @Composable
 fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
     val media = remember { queryIzzyGallery(context) }
     var selectedItem by remember { mutableStateOf<GalleryMedia?>(null) }
-    Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+    Box(
+        Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var dx = 0f
+                    var dy = 0f
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        dx += change.position.x - change.previousPosition.x
+                        dy += change.position.y - change.previousPosition.y
+                    } while (event.changes.any { it.pressed })
+                    if (dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
+                }
+            }
+    ) {
         Column(Modifier.fillMaxSize().then(if (selectedItem != null) Modifier.blur(18.dp) else Modifier)) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -1593,10 +1630,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                     } else {
                         val fullImage by produceState<Bitmap?>(null, item.uri) {
                             value = withContext(Dispatchers.IO) {
-                                try {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.contentResolver.loadThumbnail(item.uri, android.util.Size(1600, 1600), null)
-                                    else loadGalleryThumbnail(context, item)
-                                } catch (_: Exception) { null }
+                                loadFullGalleryImage(context, item.uri)
                             }
                         }
                         if (fullImage != null) {
@@ -1647,8 +1681,7 @@ fun VwfndrGridCell(
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         if (rotateText) {
-            Column(
-                modifier = Modifier.align(Alignment.Center).graphicsLayer { rotationZ = 90f },
+            Column(                modifier = Modifier.align(Alignment.Center).graphicsLayer { rotationZ = 90f },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
