@@ -2861,7 +2861,7 @@ fun CameraSettingsPage(
                             .background(CellSurface).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (entry.parentLogicalId == null &&
+                        if (
                             entry.facing == CameraCharacteristics.LENS_FACING_BACK &&
                             entry.metadataAvailable
                         ) {
