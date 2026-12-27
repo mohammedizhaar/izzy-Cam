@@ -1796,6 +1796,7 @@ fun VwfndrVueCameraApp() {
 
         if (showCamera2Test) {
             Camera2DirectCaptureScreen(
+                discoveryReport = camera2DiscoveryReport,
                 onClose = {
                     showCamera2Test = false
                     cameraRestartToken++
@@ -2548,7 +2549,7 @@ fun CameraSettingsPage(
                 color = TextDim, fontSize = 10.sp
             )
             SettingsChoiceRow(
-                "TEST CANDIDATE CAMERAS 2 / 3",
+                "TEST DISCOVERED CAMERAS",
                 "DIRECT CAMERA2",
                 "OPEN EXPERIMENTAL SHOOTING SCREEN",
                 onOpenCamera2Test
