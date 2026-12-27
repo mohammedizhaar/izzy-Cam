@@ -863,7 +863,12 @@ fun VwfndrVueCameraApp() {
     val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
     val legacyCameraInventory = remember { probeLegacyCameraInventory() }
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
-    var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }\n    var camera2DiscoveryReport by remember {\n        mutableStateOf(runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {\n            Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())\n        })\n    }
+    var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }
+    var camera2DiscoveryReport by remember {
+        mutableStateOf(runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {
+            Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+        })
+    }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -1739,7 +1744,13 @@ fun VwfndrVueCameraApp() {
                 hardwareInventory = allCameraHardware,
                 legacyInventory = legacyCameraInventory,
                 cameraXInventory = cameraXInventory,
-                cameraXPhysicalInventory = cameraXPhysicalInventory,\n                camera2DiscoveryReport = camera2DiscoveryReport,\n                onRescanCamera2 = {\n                    camera2DiscoveryReport = runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {\n                        Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())\n                    }\n                },
+                cameraXPhysicalInventory = cameraXPhysicalInventory,
+                camera2DiscoveryReport = camera2DiscoveryReport,
+                onRescanCamera2 = {
+                    camera2DiscoveryReport = runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {
+                        Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+                    }
+                },
                 sensorNames = cameraSensorNames,
                 onSensorNameChange = { key, value ->
                     val updated = cameraSensorNames.toMutableMap()
@@ -2429,7 +2440,9 @@ fun CameraSettingsPage(
     hardwareInventory: List<CameraHardwareEntry>,
     legacyInventory: List<LegacyCameraDiagnostic>,
     cameraXInventory: List<String>,
-    cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,\n    camera2DiscoveryReport: Camera2DiscoveryReport,\n    onRescanCamera2: () -> Unit,
+    cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
+    camera2DiscoveryReport: Camera2DiscoveryReport,
+    onRescanCamera2: () -> Unit,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
