@@ -2799,8 +2799,10 @@ fun VueVlogEditorScreen(
                             activeTool = "CLIPS"
                         }.padding(horizontal = 4.dp))
                         Text("✓", color = NeonLime, fontSize = 20.sp, modifier = Modifier.clickable {
-                            onTrimClip(selectedIndex, trimStart.coerceIn(0L, durationMs - 500L.coerceAtMost(durationMs - 1L)),
-                                trimEnd.coerceIn(trimStart + 500L.coerceAtMost(durationMs), durationMs))
+                            val minimumSpan = 500L.coerceAtMost(durationMs)
+                            val safeStart = trimStart.coerceIn(0L, (durationMs - minimumSpan).coerceAtLeast(0L))
+                            val safeEnd = trimEnd.coerceIn((safeStart + minimumSpan).coerceAtMost(durationMs), durationMs)
+                            onTrimClip(selectedIndex, safeStart, safeEnd)
                             activeTool = "CLIPS"
                         }.padding(horizontal = 4.dp))
                     }
