@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -234,11 +233,17 @@ private class Camera2DirectCaptureController(
 }
 
 @Composable
-fun Camera2DirectCaptureScreen(onClose: () -> Unit) {
+fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, onClose: () -> Unit) {
     val context = LocalContext.current
+    // Direct open is only attempted for standalone IDs. Physical child cameras need
+    // their parent logical camera's output-routing API and are intentionally excluded here.
+    val testableEntries = remember(discoveryReport) {
+        discoveryReport.entries.filter { it.metadataAvailable && it.parentLogicalId == null }
+            .distinctBy { it.cameraId }
+    }
     val status = remember { mutableStateOf("Select a candidate camera ID to test") }
     val savedMessage = remember { mutableStateOf("") }
-    val selectedId = remember { mutableStateOf("2") }
+    val selectedId = remember(testableEntries) { mutableStateOf(testableEntries.firstOrNull()?.cameraId.orEmpty()) }
     val textureView = remember { TextureView(context) }
     val controller = remember {
         Camera2DirectCaptureController(
@@ -252,24 +257,32 @@ fun Camera2DirectCaptureScreen(onClose: () -> Unit) {
         )
     }
     LaunchedEffect(selectedId.value) {
-        if (textureView.isAvailable) controller.open(selectedId.value, textureView)
+        if (selectedId.value.isNotBlank() && textureView.isAvailable) controller.open(selectedId.value, textureView)
     }
     DisposableEffect(controller) {
         onDispose { controller.release() }
     }
     Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("CAMERA2 LENS TEST", color = Color.White, fontSize = 15.sp)
+            Text("CAMERA2 DEVICE TEST", color = Color.White, fontSize = 15.sp)
             Text("CLOSE ✕", color = Color(0xFFC8E655), fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
         }
-        Text("Direct Camera2 open • does not use or modify the CameraX engine", color = Color.LightGray, fontSize = 10.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf("2", "3").forEach { id ->
-                Text(
-                    if (selectedId.value == id) "● ID $id" else "○ ID $id",
-                    color = if (selectedId.value == id) Color(0xFFC8E655) else Color.White,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF202020)).clickable { selectedId.value = id }.padding(12.dp)
-                )
+        Text("Direct Camera2 open • CameraX engine remains separate", color = Color.LightGray, fontSize = 10.sp)
+        if (testableEntries.isEmpty()) {
+            Text("No standalone cameras with readable metadata were discovered. Check Settings → Camera2 diagnostics.", color = Color(0xFFFFC66D), fontSize = 11.sp)
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                testableEntries.forEach { entry ->
+                    Text(
+                        if (selectedId.value == entry.cameraId) "● ID ${entry.cameraId}" else "○ ID ${entry.cameraId}",
+                        color = if (selectedId.value == entry.cameraId) Color(0xFFC8E655) else Color.White,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF202020))
+                            .clickable { selectedId.value = entry.cameraId }.padding(10.dp)
+                    )
+                }
+            }
+            testableEntries.firstOrNull { it.cameraId == selectedId.value }?.let { entry ->
+                Text("${entry.discoverySource} • ${entry.focalLengthsMm.joinToString { "${it}mm" }.ifBlank { "focal length unavailable" }}", color = Color.LightGray, fontSize = 9.sp)
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF111111))) {
