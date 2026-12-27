@@ -42,6 +42,12 @@ internal class Camera2LensCaptureController(
     private var openingId: String? = null
     private var activeAfMode: Int = CaptureRequest.CONTROL_AF_MODE_OFF
     @Volatile private var stabilizationMode: String = "OFF"
+    @Volatile private var manualShutterNorm: Float? = null
+    @Volatile private var manualIsoNorm: Float? = null
+    @Volatile private var manualEvNorm: Float? = 0.5f
+    @Volatile private var manualFocusNorm: Float? = null
+    @Volatile private var manualFps: Int = 24
+    @Volatile private var manualPhotoMode: Boolean = false
     private var activeVideo = false
     private var released = false
 
@@ -56,11 +62,93 @@ internal class Camera2LensCaptureController(
                 val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                     addTarget(preview)
                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                    set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                    applyManualControls(this, id)
                     applyStabilization(this)
                 }.build()
                 activeSession.setRepeatingRequest(request, null, handler)
             }
+        }
+    }
+
+    fun setManualControls(
+        shutterNorm: Float?,
+        isoNorm: Float?,
+        evNorm: Float?,
+        focusNorm: Float?,
+        fps: Int,
+        photoMode: Boolean
+    ) {
+        manualShutterNorm = shutterNorm
+        manualIsoNorm = isoNorm
+        manualEvNorm = evNorm
+        manualFocusNorm = focusNorm
+        manualFps = fps.coerceAtLeast(1)
+        manualPhotoMode = photoMode
+        handler.post {
+            val camera = device ?: return@post
+            val activeSession = session ?: return@post
+            val preview = previewSurface ?: return@post
+            if (activeVideo) return@post
+            runCatching {
+                val id = selectedId ?: return@runCatching
+                val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                    addTarget(preview)
+                    set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                    applyManualControls(this, id)
+                    applyStabilization(this)
+                }.build()
+                activeSession.setRepeatingRequest(request, null, handler)
+            }.onFailure { onStatus("Manual controls unavailable: ${it.message}") }
+        }
+    }
+
+    private fun applyManualControls(builder: CaptureRequest.Builder, id: String) {
+        val chars = manager.getCameraCharacteristics(id)
+        val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES).orEmpty()
+        val manualSensor = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in capabilities
+        val exposureRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        val sensitivityRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        val maxFrameDuration = chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: 1_000_000_000L
+        val frameIntervalNs = 1_000_000_000L / manualFps.coerceAtLeast(1)
+        val useManualExposure = manualSensor && exposureRange != null && sensitivityRange != null &&
+            (manualShutterNorm != null || manualIsoNorm != null)
+
+        if (useManualExposure) {
+            val minExposure = exposureRange!!.lower.coerceAtLeast(1L)
+            val frameLimit = if (manualPhotoMode) 30_000_000_000L else frameIntervalNs
+            val maxExposure = minOf(exposureRange.upper, maxFrameDuration, frameLimit).coerceAtLeast(minExposure)
+            val exposureNs = manualShutterNorm?.let { norm ->
+                val minLog = kotlin.math.ln(minExposure.toDouble())
+                val maxLog = kotlin.math.ln(maxExposure.toDouble())
+                kotlin.math.exp(minLog + norm.coerceIn(0f, 1f) * (maxLog - minLog)).toLong()
+            } ?: frameIntervalNs.coerceIn(minExposure, maxExposure)
+            val iso = manualIsoNorm?.let { norm ->
+                (sensitivityRange!!.lower + norm.coerceIn(0f, 1f) *
+                    (sensitivityRange.upper - sensitivityRange.lower)).toInt()
+            } ?: 400.coerceIn(sensitivityRange!!.lower, sensitivityRange.upper)
+            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposureNs.coerceIn(minExposure, maxExposure))
+            builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(sensitivityRange!!.lower, sensitivityRange.upper))
+            builder.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(exposureNs, frameIntervalNs).coerceAtMost(maxFrameDuration))
+        } else {
+            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            val evRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            val evStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            if (manualEvNorm != null && evRange != null && evStep != null && evRange.upper > evRange.lower) {
+                val index = (evRange.lower + manualEvNorm!!.coerceIn(0f, 1f) *
+                    (evRange.upper - evRange.lower)).roundToInt()
+                builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, index.coerceIn(evRange.lower, evRange.upper))
+            } else {
+                builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, 0)
+            }
+        }
+
+        val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        if (manualFocusNorm != null && minFocus > 0f) {
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, (manualFocusNorm!!.coerceIn(0f, 1f) * minFocus))
+        } else {
+            builder.set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
         }
     }
 
@@ -181,7 +269,7 @@ internal class Camera2LensCaptureController(
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(jpeg)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                applyManualControls(this, selectedId ?: return)
                 set(CaptureRequest.JPEG_ORIENTATION, 90)
             }.build()
             activeSession.capture(request, object : CameraCaptureSession.CaptureCallback() {
@@ -255,7 +343,7 @@ internal class Camera2LensCaptureController(
                                 addTarget(preview)
                                 addTarget(recorderSurface)
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                                set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                                applyManualControls(this, id)
                                 fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                                 applyStabilization(this)
                             }.build()
