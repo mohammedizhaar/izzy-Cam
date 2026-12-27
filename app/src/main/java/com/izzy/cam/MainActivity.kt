@@ -1078,8 +1078,8 @@ fun VwfndrVueCameraApp() {
     val camera2MinFocusDistance = remember(activeStabilizationCharacteristics) {
         activeStabilizationCharacteristics?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
     }
-    val camera2CanSetShutter = camera2ManualSensorSupported && camera2ExposureRange != null
-    val camera2CanSetIso = camera2ManualSensorSupported && camera2SensitivityRange != null
+    val camera2CanSetShutter = camera2ManualSensorSupported && camera2ExposureRange != null && camera2SensitivityRange != null
+    val camera2CanSetIso = camera2ManualSensorSupported && camera2ExposureRange != null && camera2SensitivityRange != null
     val camera2CanSetEv = camera2EvRange?.let { it.upper > it.lower } == true
     val camera2CanSetFocus = camera2MinFocusDistance > 0f
     LaunchedEffect(currentLens, selectedCamera2LensId, supportedStabilizationModes) {
