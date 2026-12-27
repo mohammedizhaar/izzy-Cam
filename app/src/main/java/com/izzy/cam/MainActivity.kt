@@ -883,19 +883,29 @@ fun VwfndrVueCameraApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
 
-    val allLensOptions = remember {
-        runCatching { probeAllPhysicalLenses(context) }.getOrElse {
-            listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false))
-        }
-    }
-    val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
-    val legacyCameraInventory = remember { probeLegacyCameraInventory() }
+    var allLensOptions by remember { mutableStateOf(listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false))) }
+    var allCameraHardware by remember { mutableStateOf<List<CameraHardwareEntry>>(emptyList()) }
+    var legacyCameraInventory by remember { mutableStateOf<List<LegacyCameraDiagnostic>>(emptyList()) }
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
     var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }
-    var camera2DiscoveryReport by remember {
-        mutableStateOf(runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {
-            Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
-        })
+    var camera2DiscoveryReport by remember { mutableStateOf(Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())) }
+    LaunchedEffect(context) {
+        val result = withContext(Dispatchers.IO) {
+            listOf(
+                runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) },
+                runCatching { probeCameraHardware(context) }.getOrElse { emptyList() },
+                runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() },
+                runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+            )
+        }
+        @Suppress("UNCHECKED_CAST")
+        allLensOptions = result[0] as List<DetectedLens>
+        @Suppress("UNCHECKED_CAST")
+        allCameraHardware = result[1] as List<CameraHardwareEntry>
+        @Suppress("UNCHECKED_CAST")
+        legacyCameraInventory = result[2] as List<LegacyCameraDiagnostic>
+        @Suppress("UNCHECKED_CAST")
+        camera2DiscoveryReport = result[3] as Camera2DiscoveryReport
     }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
