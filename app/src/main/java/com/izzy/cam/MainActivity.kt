@@ -958,6 +958,10 @@ fun VwfndrVueCameraApp() {
         }.getOrDefault(emptyMap()))
     }
     val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
+        .map { lens ->
+            cameraLensNames[lensPreferenceKey(lens)]?.takeIf { it.isNotBlank() }
+                ?.let { customName -> lens.copy(mmLabel = customName) } ?: lens
+        }
         .ifEmpty { allLensOptions.take(1) }
     var lensIdx by remember { mutableIntStateOf(0) }
 
