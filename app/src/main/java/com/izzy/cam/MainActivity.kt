@@ -1069,6 +1069,17 @@ fun VwfndrVueCameraApp() {
                     isCapturingPhoto = false
                     Toast.makeText(context, message, if (success) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                 }
+            },
+            { recording ->
+                ContextCompat.getMainExecutor(context).execute {
+                    isRecording = recording
+                    if (!recording) clipProgress = 0f
+                }
+            },
+            { success, message ->
+                ContextCompat.getMainExecutor(context).execute {
+                    Toast.makeText(context, message, if (success) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
             }
         )
     }
@@ -1085,6 +1096,18 @@ fun VwfndrVueCameraApp() {
     }
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
+        if (selectedCamera2LensId != null) {
+            if (!isRecording) {
+                val rotation = when (orientationLock) {
+                    "LANDSCAPE" -> 90
+                    "PORTRAIT" -> 90
+                    else -> physicalOrientationDegrees
+                }
+                clipProgress = 0f
+                camera2Controller.startVideo(currentFps, is1080p, rotation)
+            }
+            return
+        }
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
         val legacyDir = File(
@@ -1215,6 +1238,10 @@ fun VwfndrVueCameraApp() {
     }
 
     fun stopClipRecording() {
+        if (selectedCamera2LensId != null) {
+            camera2Controller.stopVideo()
+            return
+        }
         activeRecording?.stop()
         activeRecording = null
     }
@@ -1761,8 +1788,6 @@ fun VwfndrVueCameraApp() {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (isPhotoMode) {
                                         captureStillPhoto()
-                                    } else if (selectedCamera2LensId != null) {
-                                        Toast.makeText(context, "Video is not supported for this standalone lens yet", Toast.LENGTH_SHORT).show()
                                     } else if (isRecording) {
                                         resumeAfterLensSwitch = false
                                         stopClipRecording()
