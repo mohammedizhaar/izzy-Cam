@@ -1610,55 +1610,63 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "SPEED",
                         onDoubleClick = { speedNorm = null },
-                        mainValue = speedButtonValue,
-                        isSelected = activeDialTarget == DialTarget.SHUTTER,
-                        isDimmed = speedNorm == null && activeDialTarget != DialTarget.SHUTTER,
+                        mainValue = if (selectedCamera2LensId == null) speedButtonValue else "N/A",
+                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.SHUTTER,
+                        isDimmed = selectedCamera2LensId != null || (speedNorm == null && activeDialTarget != DialTarget.SHUTTER),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            activeDialTarget = DialTarget.SHUTTER
-                            if (speedNorm == null) speedNorm = 0.35f
+                            if (selectedCamera2LensId == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeDialTarget = DialTarget.SHUTTER
+                                if (speedNorm == null) speedNorm = 0.35f
+                            }
                         }
                     )
                     VwfndrGridCell(
                         modifier = Modifier.weight(1f),
                         topLabel = "EV",
                         onDoubleClick = { evNorm = 0.5f; speedNorm = null; isoNorm = null },
-                        mainValue = evButtonValue,
-                        isSelected = activeDialTarget == DialTarget.EV,
-                        isDimmed = false,
+                        mainValue = if (selectedCamera2LensId == null) evButtonValue else "N/A",
+                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.EV,
+                        isDimmed = selectedCamera2LensId != null,
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            activeDialTarget = DialTarget.EV
+                            if (selectedCamera2LensId == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeDialTarget = DialTarget.EV
+                            }
                         }
                     )
                     VwfndrGridCell(
                         modifier = Modifier.weight(1f),
                         topLabel = "ISO",
                         onDoubleClick = { isoNorm = null },
-                        mainValue = isoButtonValue,
-                        isSelected = activeDialTarget == DialTarget.ISO,
-                        isDimmed = isoNorm == null && activeDialTarget != DialTarget.ISO,
+                        mainValue = if (selectedCamera2LensId == null) isoButtonValue else "N/A",
+                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.ISO,
+                        isDimmed = selectedCamera2LensId != null || (isoNorm == null && activeDialTarget != DialTarget.ISO),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            activeDialTarget = DialTarget.ISO
-                            if (isoNorm == null) isoNorm = 0.25f
+                            if (selectedCamera2LensId == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeDialTarget = DialTarget.ISO
+                                if (isoNorm == null) isoNorm = 0.25f
+                            }
                         }
                     )
                     VwfndrGridCell(
                         modifier = Modifier.weight(1f),
                         topLabel = "FOCUS",
                         onDoubleClick = { focusNorm = null },
-                        mainValue = focusButtonValue,
-                        isSelected = activeDialTarget == DialTarget.FOCUS,
-                        isDimmed = focusNorm == null && activeDialTarget != DialTarget.FOCUS,
+                        mainValue = if (selectedCamera2LensId == null) focusButtonValue else "N/A",
+                        isSelected = selectedCamera2LensId == null && activeDialTarget == DialTarget.FOCUS,
+                        isDimmed = selectedCamera2LensId != null || (focusNorm == null && activeDialTarget != DialTarget.FOCUS),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            activeDialTarget = DialTarget.FOCUS
-                            if (focusNorm == null) focusNorm = 0.5f
+                            if (selectedCamera2LensId == null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeDialTarget = DialTarget.FOCUS
+                                if (focusNorm == null) focusNorm = 0.5f
+                            }
                         }
                     )
                 }
