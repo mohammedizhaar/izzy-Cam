@@ -718,10 +718,6 @@ fun VwfndrVueCameraApp() {
     val currentFps = fpsOptions[fpsIdx]
     val currentClipSec = clipDurations[clipDurIdx]
     val coroutineScope = rememberCoroutineScope()
-    val previewLutEffect = remember(context, activeFilter) {
-        LutRenderEffectCompat.create(context, activeFilter)
-    }
-
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -828,19 +824,8 @@ fun VwfndrVueCameraApp() {
                                     }
                                 }
                                 if (source != null) {
-                                    val lut = LutProcessor.load(context, photoFilter)
-                                    if (lut != null) {
-                                        val processed = lut.apply(source)
-                                        val wrote = context.contentResolver.openOutputStream(uri, "wt")?.use {
-                                            processed.compress(Bitmap.CompressFormat.JPEG, 96, it)
-                                        } ?: false
-                                        processed.recycle()
-                                        if (source !== processed) source.recycle()
-                                        wrote
-                                    } else {
-                                        source.recycle()
-                                        false
-                                    }
+                                    source.recycle()
+                                    true
                                 } else false
                             } catch (_: Exception) {
                                 false
@@ -1161,11 +1146,7 @@ fun VwfndrVueCameraApp() {
                     }
                     AndroidView(
                         factory = { previewView },
-                        modifier = previewLayout.graphicsLayer {
-                            if (previewLutEffect != null) {
-                                renderEffect = previewLutEffect
-                            }
-                        }
+                        modifier = previewLayout
                     )
                 }
                 if (activeFilter.overlay != Color.Transparent) {
@@ -2044,10 +2025,6 @@ fun exportStitchedClips(
 
     val editedItems = clips.map { clip ->
         val effects = mutableListOf<Effect>()
-        if (clip.filter != FilmFilter.NATURAL) {
-            val lut = LutProcessor.load(context, clip.filter)
-            if (lut != null) effects.add(CubeLutEffect(context, lut))
-        }
         if (clip.targetFps < 24) {
             effects.add(FrameDropEffect.createDefaultFrameDropEffect(clip.targetFps.toFloat()))
         }
