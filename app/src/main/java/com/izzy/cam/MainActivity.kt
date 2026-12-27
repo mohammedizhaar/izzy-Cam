@@ -830,8 +830,8 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         )
     }
 
-    // Keep an explicit 2x digital crop option on the primary rear camera.
-    // Its displayed focal length is calculated from the primary lens metadata.
+    // Keep explicit 2x and 3x digital crop options on the primary rear camera.
+    // Their displayed focal lengths are calculated from the primary lens metadata.
     if (primaryBack != null) {
         val twoXEquivalent = primaryBack.equivalentFocalLengthMm * 2f
         detected.add(
@@ -847,6 +847,25 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
                 equivalentFocalLengthMm = twoXEquivalent
             )
         )
+
+        // Only offer 3x when the primary camera reports that crop range.
+        // This avoids showing a 3x tile that CameraX would silently clamp lower.
+        if (primaryBack.maxDigitalZoom >= 3f) {
+            val threeXEquivalent = primaryBack.equivalentFocalLengthMm * 3f
+            detected.add(
+                DetectedLens(
+                    cameraId = primaryBack.cameraId,
+                    mmLabel = focalLabel(threeXEquivalent, "3X"),
+                    subLabel = "3X DIGITAL",
+                    isFront = false,
+                    isMacro = false,
+                    zoomRatio = 3f,
+                    useDirectIdFilter = true,
+                    opticalFocalLengthMm = primaryBack.opticalFocalLengthMm,
+                    equivalentFocalLengthMm = threeXEquivalent
+                )
+            )
+        }
     }
 
     return detected.distinctBy { Triple(it.cameraId, it.physicalCameraId, it.subLabel) }
