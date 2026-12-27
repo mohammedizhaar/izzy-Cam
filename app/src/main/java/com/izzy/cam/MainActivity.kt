@@ -426,18 +426,20 @@ private fun readLensMetadata(
             CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT in capabilities &&
             CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE !in capabilities
         ) return null
+        // Some OEM auxiliary cameras omit focal-length metadata. Keep otherwise
+        // usable color cameras discoverable; a zero value means "unknown".
         val opticalFocal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
             ?.filter { it > 0f }
-            ?.minOrNull() ?: return null
+            ?.minOrNull() ?: 0f
         val sensorSize = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
-        val equivalentFocal = if (sensorSize != null && sensorSize.width > 0f && sensorSize.height > 0f) {
+        val equivalentFocal = if (opticalFocal > 0f && sensorSize != null && sensorSize.width > 0f && sensorSize.height > 0f) {
             // 35mm full-frame diagonal is approximately 43.27mm.
             // Using the reported physical sensor dimensions avoids the old fixed 5.8x guess.
             val sensorDiagonal = kotlin.math.hypot(sensorSize.width.toDouble(), sensorSize.height.toDouble()).toFloat()
             opticalFocal * (43.27f / sensorDiagonal)
         } else {
-            // If the OEM omits sensor dimensions, show the actual optical focal length;
-            // do not fabricate a 35mm-equivalent value.
+            // If focal length or sensor dimensions are missing, retain the
+            // actual optical value when known; never fabricate an equivalent.
             opticalFocal
         }
         val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
@@ -461,7 +463,8 @@ private fun readLensMetadata(
     }
 }
 
-private fun focalLabel(mm: Float): String = "${mm.roundToInt()}MM"
+private fun focalLabel(mm: Float): String =
+    if (mm > 0f) "${mm.roundToInt()}MM" else "LENS"
 
 fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -532,7 +535,11 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     // Create one tile per real rear camera. Physical children of logical cameras use
     // their parent ID and an optical zoom ratio; standalone IDs bind directly.
     for (metadata in backMetadata.distinctBy { it.cameraId to it.physicalCameraId }) {
-        val relativeZoom = if (metadata.physicalCameraId != null && primaryEq > 0f) {
+        val relativeZoom = if (
+            metadata.physicalCameraId != null &&
+            primaryEq > 0f &&
+            metadata.equivalentFocalLengthMm > 0f
+        ) {
             metadata.equivalentFocalLengthMm / primaryEq
         } else 1f
         // Macro modules are often reported with a much shorter focal length
@@ -543,6 +550,7 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         // report a zero minimum-focus distance. Identify those by low sensor
         // resolution and a normal/longer FOV; the ultra-wide remains separate.
         val isUltraWideCandidate = primaryEq > 0f &&
+            metadata.equivalentFocalLengthMm > 0f &&
             metadata.equivalentFocalLengthMm < primaryEq * 0.78f
         // Keep a short-FOV ultra-wide from being mislabeled as macro. For
         // fixed-focus macro modules, use the low-resolution + near-main-FOV
@@ -550,6 +558,7 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         val isMacro = metadata.megapixels in 0.5f..4.5f &&
             !isUltraWideCandidate &&
             (metadata.minFocusDiopters >= 10f ||
+                metadata.equivalentFocalLengthMm <= 0f ||
                 primaryEq <= 0f ||
                 metadata.equivalentFocalLengthMm >= primaryEq * 0.78f)
         val isUltraWide = !isMacro && isUltraWideCandidate
@@ -1103,21 +1112,12 @@ fun VwfndrVueCameraApp() {
                         ) { _, dragAmount -> dy += dragAmount }
                     }
             ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val previewLayout = if (isLandscapeShooting) {
-                        Modifier
-                            .width(maxHeight)
-                            .height(maxWidth)
-                            .align(Alignment.Center)
-                            .graphicsLayer { rotationZ = landscapePreviewRotation }
-                    } else {
-                        Modifier.fillMaxSize()
-                    }
-                    AndroidView(
-                        factory = { previewView },
-                        modifier = previewLayout
-                    )
-                }
+                // Keep the camera preview in its natural device orientation.
+                // Capture use-case target rotations still control saved media orientation.
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.fillMaxSize()
+                )
                 if (activeFilter.overlay != Color.Transparent) {
                     Box(
                         modifier = Modifier
