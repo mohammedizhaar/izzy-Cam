@@ -19,6 +19,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -259,7 +260,7 @@ fun Camera2DirectCaptureScreen(onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("CAMERA2 LENS TEST", color = Color.White, fontSize = 15.sp)
-            Text("CLOSE ✕", color = Color(0xFFC8E655), fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+            Text("CLOSE ✕", color = Color(0xFFC8E655), fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
         }
         Text("Direct Camera2 open • does not use or modify the CameraX engine", color = Color.LightGray, fontSize = 10.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -267,16 +268,38 @@ fun Camera2DirectCaptureScreen(onClose: () -> Unit) {
                 Text(
                     if (selectedId.value == id) "● ID $id" else "○ ID $id",
                     color = if (selectedId.value == id) Color(0xFFC8E655) else Color.White,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF202020)).padding(12.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF202020)).clickable { selectedId.value = id }.padding(12.dp)
                 )
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF111111))) {
-            AndroidView(factory = { textureView }, modifier = Modifier.fillMaxSize())
+            AndroidView(
+                factory = {
+                    textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                            controller.open(selectedId.value, textureView)
+                        }
+                        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
+                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
+                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                    }
+                    textureView
+                },
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Text(status.value, color = Color.White, fontSize = 11.sp)
         if (savedMessage.value.isNotBlank()) Text(savedMessage.value, color = Color(0xFFC8E655), fontSize = 10.sp)
         Spacer(Modifier.height(12.dp))
-        Text("TAKE PHOTO", color = Color.Black, fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(30.dp)).background(Color(0xFFC8E655)).padding(horizontal = 34.dp, vertical = 15.dp))
+        Text(
+            "TAKE PHOTO",
+            color = Color.Black,
+            fontSize = 14.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+                .clip(RoundedCornerShape(30.dp))
+                .background(Color(0xFFC8E655))
+                .clickable { controller.capture() }
+                .padding(horizontal = 34.dp, vertical = 15.dp)
+        )
     }
 }
