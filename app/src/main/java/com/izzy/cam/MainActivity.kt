@@ -789,15 +789,18 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         // Some dedicated macro modules (including fixed-focus 2MP modules)
         // report a zero minimum-focus distance. Identify those by low sensor
         // resolution and a normal/longer FOV; the ultra-wide remains separate.
+        // A low-resolution macro module can also report a shorter focal length
+        // than the main lens. Do not let that alone turn it into an ultra-wide.
+        // Require a more substantial sensor for the automatic UW classification.
         val isUltraWideCandidate = primaryEq > 0f &&
             metadata.equivalentFocalLengthMm > 0f &&
-            metadata.equivalentFocalLengthMm < primaryEq * 0.78f
-        // Keep a short-FOV ultra-wide from being mislabeled as macro. For
-        // fixed-focus macro modules, use the low-resolution + near-main-FOV
-        // signature even when the OEM reports zero minimum-focus distance.
+            metadata.equivalentFocalLengthMm < primaryEq * 0.78f &&
+            metadata.megapixels > 4.5f
+        // Prefer close-focus evidence for low-resolution macro modules. If the
+        // OEM omits focus data and the focal ratio is ambiguous, leave it as an
+        // auxiliary/wide candidate rather than confidently swapping UW and macro.
         val isMacro = metadata.megapixels in 0.5f..4.5f &&
-            !isUltraWideCandidate &&
-            (metadata.minFocusDiopters >= 10f ||
+            (metadata.minFocusDiopters >= 5f ||
                 metadata.equivalentFocalLengthMm <= 0f ||
                 primaryEq <= 0f ||
                 metadata.equivalentFocalLengthMm >= primaryEq * 0.78f)
@@ -807,6 +810,7 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
             isMacro -> "MACRO"
             isUltraWide -> "ULTRA WIDE"
             isTele -> "TELE"
+            metadata.megapixels in 0.5f..4.5f -> "AUXILIARY"
             metadata.physicalCameraId != null && metadata.megapixels <= 0f &&
                 metadata.equivalentFocalLengthMm <= 0f -> "AUXILIARY"
             metadata == primaryBack -> "MAIN"
