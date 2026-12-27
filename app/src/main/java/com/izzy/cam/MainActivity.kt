@@ -1961,13 +1961,20 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 @Composable
 fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
-        value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context) }
+        while (true) {
+            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context) }
+            delay(4_000L)
+        }
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     LaunchedEffect(todayClips) {
+        val previous = clips.associateBy { it.media.uri.toString() }
+        val refreshed = todayClips.map { media ->
+            previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
+        }
         clips.clear()
-        clips.addAll(todayClips.map { MomentClip(it) })
+        clips.addAll(refreshed)
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
