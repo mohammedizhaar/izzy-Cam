@@ -62,6 +62,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -419,13 +421,10 @@ private fun readLensMetadata(
 ): LensMetadata? {
     return try {
         val chars = characteristicsOverride ?: manager.getCameraCharacteristics(cameraId)
-        val facing = chars.get(CameraCharacteristics.LENS_FACING) ?: return null
-        val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
-        // Ignore depth-only auxiliary sensors; they are not usable color cameras.
-        if (
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT in capabilities &&
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE !in capabilities
-        ) return null
+        // Keep every camera ID Android exposes, including auxiliary/depth IDs and
+        // IDs with incomplete metadata. The user can hide unwanted entries in Settings.
+        val facing = chars.get(CameraCharacteristics.LENS_FACING)
+            ?: CameraCharacteristics.LENS_FACING_BACK
         // Some OEM auxiliary cameras omit focal-length metadata. Keep otherwise
         // usable color cameras discoverable; a zero value means "unknown".
         val opticalFocal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
@@ -465,6 +464,9 @@ private fun readLensMetadata(
 
 private fun focalLabel(mm: Float): String =
     if (mm > 0f) "${mm.roundToInt()}MM" else "LENS"
+
+private fun lensPreferenceKey(lens: DetectedLens): String =
+    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}"
 
 fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -509,13 +511,10 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
                 } else logicalChars
                 val physical = readLensMetadata(manager, logicalId, physicalId, physicalChars) ?: continue
                 if (physical.facing != CameraCharacteristics.LENS_FACING_BACK) continue
-                val parent = readLensMetadata(manager, logicalId) ?: continue
-                // The logical camera is the CameraX-bindable ID. Optical switching is
-                // requested through its zoom ratio, based on the two sensors' real FOVs.
-                if (parent.equivalentFocalLengthMm > 0f) {
-                    backMetadata.add(physical.copy(cameraId = logicalId, physicalCameraId = physicalId))
-                    logicalParentsWithReadablePhysicalLenses.add(logicalId)
-                }
+                // Include physical children even when the parent omits focal metadata.
+                // Unknown zoom/FOV is represented as 1x rather than silently dropping the lens.
+                backMetadata.add(physical.copy(cameraId = logicalId, physicalCameraId = physicalId))
+                logicalParentsWithReadablePhysicalLenses.add(logicalId)
             }
         }
     }
@@ -637,11 +636,19 @@ fun VwfndrVueCameraApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
 
-    val lensOptions = remember {
+    val allLensOptions = remember {
         runCatching { probeAllPhysicalLenses(context) }.getOrElse {
             listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false))
         }
     }
+    val lensPreferences = remember {
+        context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
+    }
+    var disabledLensKeys by remember {
+        mutableStateOf(lensPreferences.getStringSet("disabled_lenses", emptySet())?.toSet() ?: emptySet())
+    }
+    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
+        .ifEmpty { allLensOptions.take(1) }
     var lensIdx by remember { mutableIntStateOf(0) }
 
     var activeFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
@@ -1441,6 +1448,18 @@ fun VwfndrVueCameraApp() {
                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
+                allLenses = allLensOptions,
+                disabledLensKeys = disabledLensKeys,
+                onToggleLens = { lens ->
+                    val key = lensPreferenceKey(lens)
+                    val next = if (key in disabledLensKeys) disabledLensKeys - key else disabledLensKeys + key
+                    // Always leave at least one camera available to the viewfinder.
+                    if (allLensOptions.count { lensPreferenceKey(it) !in next } >= 1) {
+                        disabledLensKeys = next
+                        lensPreferences.edit().putStringSet("disabled_lenses", next).apply()
+                        lensIdx = 0
+                    }
+                },
                 onOpenEditor = { },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true }
             )
@@ -1590,11 +1609,14 @@ fun CameraSettingsPage(
     orientationLock: String,
     onOrientationLock: (String) -> Unit,
     onResetExposure: () -> Unit,
+    allLenses: List<DetectedLens>,
+    disabledLensKeys: Set<String>,
+    onToggleLens: (DetectedLens) -> Unit,
     onOpenEditor: () -> Unit,
     onClose: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
-        Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("SETTINGS", color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("DONE  ✕", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
@@ -1630,7 +1652,28 @@ fun CameraSettingsPage(
             SettingsChoiceRow("DEFAULT CLIP LENGTH", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
-            Spacer(Modifier.weight(1f))
+            Text("LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("All cameras detected by Android are listed. Tap a lens to hide or restore it on the camera screen.", color = TextDim, fontSize = 10.sp)
+            allLenses.forEach { lens ->
+                val key = lensPreferenceKey(lens)
+                val disabled = key in disabledLensKeys
+                val lensName = if (lens.isFront) "FRONT • ${lens.mmLabel}" else "${lens.subLabel} • ${lens.mmLabel}"
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(CellSurface).clickable {
+                            if (!disabled && allLenses.count { lensPreferenceKey(it) !in disabledLensKeys } <= 1) return@clickable
+                            onToggleLens(lens)
+                        }.padding(13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(lensName, color = if (disabled) TextDim else TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("ID ${lens.physicalCameraId ?: lens.cameraId}", color = TextDim, fontSize = 9.sp)
+                    }
+                    Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
         }
     }
