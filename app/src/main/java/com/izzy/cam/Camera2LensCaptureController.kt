@@ -15,12 +15,16 @@ import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.MediaStore
+import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal class Camera2LensCaptureController(
@@ -288,7 +292,7 @@ internal class Camera2LensCaptureController(
     }
 
     @Suppress("DEPRECATION")
-    fun startVideo(fps: Int, record1080p: Boolean, orientationDegrees: Int) {
+    fun startVideo(fps: Int, record1080p: Boolean, deviceOrientationDegrees: Int) {
         handler.post {
             val camera = device
             val preview = previewSurface
@@ -304,10 +308,29 @@ internal class Camera2LensCaptureController(
                     ?: throw IllegalStateException("No stream configuration map")
                 val videoSizes = map.getOutputSizes(MediaRecorder::class.java)?.toList().orEmpty()
                 if (videoSizes.isEmpty()) throw IllegalStateException("This lens exposes no MediaRecorder video output")
-                val targetHeight = if (record1080p) 1080 else 720
-                val size = videoSizes.filter { it.height <= targetHeight }
+                val targetShortEdge = if (record1080p) 1080 else 720
+                fun longEdge(size: Size) = max(size.width, size.height)
+                fun shortEdge(size: Size) = min(size.width, size.height)
+                fun aspectDistance(size: Size): Float =
+                    abs(longEdge(size).toFloat() / shortEdge(size).coerceAtLeast(1) - (16f / 9f))
+                val exactSixteenNine = videoSizes.filter { aspectDistance(it) <= 0.015f }
+                val sizeCandidates = exactSixteenNine.ifEmpty { videoSizes }
+                val size = sizeCandidates
+                    .filter { shortEdge(it) <= targetShortEdge }
                     .maxByOrNull { it.width.toLong() * it.height }
-                    ?: videoSizes.minByOrNull { kotlin.math.abs(it.height - targetHeight) }!!
+                    ?: sizeCandidates.minByOrNull { abs(shortEdge(it) - targetShortEdge) }!!
+                val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                val lensFacing = chars.get(CameraCharacteristics.LENS_FACING)
+                val deviceOrientation = (((deviceOrientationDegrees + 45) / 90) * 90) % 360
+                val orientationHint = if (lensFacing == CameraCharacteristics.LENS_FACING_FRONT) {
+                    (sensorOrientation + deviceOrientation) % 360
+                } else {
+                    (sensorOrientation - deviceOrientation + 360) % 360
+                }
+                val selectedAspect = String.format(
+                    Locale.US, "%.2f:1",
+                    longEdge(size).toFloat() / shortEdge(size).coerceAtLeast(1)
+                )
                 val fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.toList().orEmpty()
                 val fpsRange = fpsRanges.filter { fps in it.lower..it.upper }
                     .minByOrNull { it.upper - it.lower }
@@ -328,7 +351,7 @@ internal class Camera2LensCaptureController(
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     setAudioEncodingBitRate(128000)
                     setAudioSamplingRate(44100)
-                    setOrientationHint((((orientationDegrees + 45) / 90) * 90) % 360)
+                    setOrientationHint(orientationHint)
                     prepare()
                 }
                 val recorderSurface = mediaRecorder.surface
@@ -358,7 +381,7 @@ internal class Camera2LensCaptureController(
                             recordingFile = temp
                             activeVideo = true
                             onRecordingState(true)
-                            onStatus("RECORDING • CAMERA2 ID $id • ${size.width}×${size.height} • ${chosenFps}FPS")
+                            onStatus("RECORDING • CAMERA2 ID $id • ${size.width}×${size.height} • ${selectedAspect} • ${chosenFps}FPS • rotation ${orientationHint}°")
                         } catch (error: Exception) {
                             configured.close()
                             runCatching { mediaRecorder.reset(); mediaRecorder.release() }
