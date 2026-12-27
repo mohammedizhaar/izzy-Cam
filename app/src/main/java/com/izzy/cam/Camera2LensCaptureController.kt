@@ -1,6 +1,5 @@
 package com.izzy.cam
 
-import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.hardware.camera2.CameraCaptureSession
@@ -9,6 +8,8 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
+import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -16,6 +17,7 @@ import android.os.HandlerThread
 import android.provider.MediaStore
 import android.view.Surface
 import android.view.TextureView
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -23,18 +25,23 @@ import java.util.Locale
 internal class Camera2LensCaptureController(
     private val context: Context,
     private val onStatus: (String) -> Unit,
-    private val onPhotoSaved: (Boolean, String) -> Unit
+    private val onPhotoSaved: (Boolean, String) -> Unit,
+    private val onRecordingState: (Boolean) -> Unit,
+    private val onVideoSaved: (Boolean, String) -> Unit
 ) {
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    private val thread = HandlerThread("IzzyCam-Camera2-Test").apply { start() }
+    private val thread = HandlerThread("IzzyCam-Camera2").apply { start() }
     private val handler = Handler(thread.looper)
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
     private var previewSurface: Surface? = null
+    private var recorder: MediaRecorder? = null
+    private var recordingFile: File? = null
     private var selectedId: String? = null
     private var openingId: String? = null
     private var activeAfMode: Int = CaptureRequest.CONTROL_AF_MODE_OFF
+    private var activeVideo = false
     private var released = false
 
     fun open(id: String, textureView: TextureView) {
@@ -56,7 +63,8 @@ internal class Camera2LensCaptureController(
             val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?: throw IllegalStateException("No stream configuration map")
             val jpegSize = map.getOutputSizes(android.graphics.ImageFormat.JPEG)
-                ?.maxByOrNull { it.width.toLong() * it.height } ?: android.util.Size(1600, 1200)
+                ?.maxByOrNull { it.width.toLong() * it.height }
+                ?: throw IllegalStateException("JPEG output is not supported")
             val surfaceTexture = textureView.surfaceTexture
                 ?: throw IllegalStateException("Preview surface unavailable")
             surfaceTexture.setDefaultBufferSize(1280, 720)
@@ -75,38 +83,26 @@ internal class Camera2LensCaptureController(
             }
             onStatus("Opening Camera2 ID $id • JPEG ${jpegSize.width}×${jpegSize.height}")
             openingId = id
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                manager.openCamera(id, object : CameraDevice.StateCallback() {
-                    override fun onOpened(camera: CameraDevice) {
-                        if (released || selectedId != id) { camera.close(); return }
-                        openingId = null
-                        device = camera
-                        createPreviewSession(camera, id)
-                    }
-                    override fun onDisconnected(camera: CameraDevice) {
-                        openingId = null
-                        camera.close()
-                        if (device === camera) device = null
-                        onStatus("ID $id disconnected")
-                    }
-                    override fun onError(camera: CameraDevice, error: Int) {
-                        openingId = null
-                        camera.close()
-                        if (device === camera) device = null
-                        onStatus("ID $id open error: ${cameraError(error)}")
-                    }
-                }, handler)
-            } else {
-                manager.openCamera(id, object : CameraDevice.StateCallback() {
-                    override fun onOpened(camera: CameraDevice) {
-                        openingId = null
-                        device = camera
-                        createPreviewSession(camera, id)
-                    }
-                    override fun onDisconnected(camera: CameraDevice) { openingId = null; camera.close(); onStatus("ID $id disconnected") }
-                    override fun onError(camera: CameraDevice, error: Int) { openingId = null; camera.close(); onStatus("ID $id open error: ${cameraError(error)}") }
-                }, handler)
-            }
+            manager.openCamera(id, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    if (released || selectedId != id) { camera.close(); return }
+                    openingId = null
+                    device = camera
+                    createPreviewSession(camera, id)
+                }
+                override fun onDisconnected(camera: CameraDevice) {
+                    openingId = null
+                    camera.close()
+                    if (device === camera) device = null
+                    onStatus("ID $id disconnected")
+                }
+                override fun onError(camera: CameraDevice, error: Int) {
+                    openingId = null
+                    camera.close()
+                    if (device === camera) device = null
+                    onStatus("ID $id open error: ${cameraError(error)}")
+                }
+            }, handler)
         } catch (error: Exception) {
             openingId = null
             onStatus("ID $id unavailable: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
@@ -134,7 +130,7 @@ internal class Camera2LensCaptureController(
                     }
                 }
                 override fun onConfigureFailed(configured: CameraCaptureSession) {
-                    onStatus("ID $id session configuration failed")
+                    onStatus("ID $id preview session configuration failed")
                 }
             }, handler)
         } catch (error: Exception) {
@@ -146,11 +142,12 @@ internal class Camera2LensCaptureController(
         val camera = device ?: run { onPhotoSaved(false, "Selected lens is not ready yet"); return }
         val activeSession = session ?: run { onPhotoSaved(false, "Selected lens preview is not ready"); return }
         val jpeg = reader?.surface ?: run { onPhotoSaved(false, "JPEG output is unavailable"); return }
+        if (activeVideo) { onPhotoSaved(false, "Stop video before taking a photo"); return }
         try {
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(jpeg)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
                 set(CaptureRequest.JPEG_ORIENTATION, 90)
             }.build()
             activeSession.capture(request, object : CameraCaptureSession.CaptureCallback() {
@@ -164,8 +161,160 @@ internal class Camera2LensCaptureController(
         }
     }
 
+    fun startVideo(fps: Int, record1080p: Boolean, orientationDegrees: Int) {
+        handler.post {
+            val camera = device
+            val preview = previewSurface
+            val id = selectedId
+            if (camera == null || preview == null || id == null) {
+                onVideoSaved(false, "Selected lens preview is not ready")
+                return@post
+            }
+            if (activeVideo) return@post
+            try {
+                val chars = manager.getCameraCharacteristics(id)
+                val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?: throw IllegalStateException("No stream configuration map")
+                val videoSizes = map.getOutputSizes(MediaRecorder::class.java)?.toList().orEmpty()
+                if (videoSizes.isEmpty()) throw IllegalStateException("This lens exposes no MediaRecorder video output")
+                val targetHeight = if (record1080p) 1080 else 720
+                val size = videoSizes.filter { it.height <= targetHeight }
+                    .maxByOrNull { it.width.toLong() * it.height }
+                    ?: videoSizes.minByOrNull { kotlin.math.abs(it.height - targetHeight) }!!
+                val fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.toList().orEmpty()
+                val fpsRange = fpsRanges.filter { fps in it.lower..it.upper }
+                    .minByOrNull { it.upper - it.lower }
+                    ?: fpsRanges.minByOrNull { kotlin.math.abs(it.upper - fps) }
+                val chosenFps = fpsRange?.upper?.coerceAtMost(fps) ?: 30
+                val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
+                val temp = File(context.cacheDir, fileName)
+                val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+                mediaRecorder.apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setOutputFile(temp.absolutePath)
+                    setVideoEncodingBitRate(if (size.height >= 1080) 12_000_000 else 6_000_000)
+                    setVideoFrameRate(chosenFps.coerceAtLeast(15))
+                    setVideoSize(size.width, size.height)
+                    setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(128000)
+                    setAudioSamplingRate(44100)
+                    setOrientationHint(((orientationDegrees % 360) + 360) % 360)
+                    prepare()
+                }
+                val recorderSurface = mediaRecorder.surface
+                session?.close()
+                session = null
+                camera.createCaptureSession(listOf(preview, recorderSurface), object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(configured: CameraCaptureSession) {
+                        if (released || selectedId != id) {
+                            configured.close()
+                            mediaRecorder.release()
+                            temp.delete()
+                            return
+                        }
+                        try {
+                            val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                addTarget(preview)
+                                addTarget(recorderSurface)
+                                set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                                set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                            }.build()
+                            configured.setRepeatingRequest(request, null, handler)
+                            mediaRecorder.start()
+                            session = configured
+                            recorder = mediaRecorder
+                            recordingFile = temp
+                            activeVideo = true
+                            onRecordingState(true)
+                            onStatus("RECORDING • CAMERA2 ID $id • ${size.width}×${size.height} • ${chosenFps}FPS")
+                        } catch (error: Exception) {
+                            configured.close()
+                            runCatching { mediaRecorder.reset(); mediaRecorder.release() }
+                            temp.delete()
+                            onRecordingState(false)
+                            onVideoSaved(false, "Could not start video: ${error.message}")
+                            createPreviewSession(camera, id)
+                        }
+                    }
+                    override fun onConfigureFailed(configured: CameraCaptureSession) {
+                        configured.close()
+                        runCatching { mediaRecorder.reset(); mediaRecorder.release() }
+                        temp.delete()
+                        onRecordingState(false)
+                        onVideoSaved(false, "Video session configuration failed for ID $id")
+                        createPreviewSession(camera, id)
+                    }
+                }, handler)
+            } catch (error: Exception) {
+                onRecordingState(false)
+                onVideoSaved(false, "Video unavailable for ID ${id}: ${error.message}")
+            }
+        }
+    }
+
+    fun stopVideo() {
+        handler.post {
+            if (!activeVideo) return@post
+            activeVideo = false
+            val currentRecorder = recorder
+            val file = recordingFile
+            recorder = null
+            recordingFile = null
+            try {
+                currentRecorder?.stop()
+            } catch (error: RuntimeException) {
+                file?.delete()
+                onRecordingState(false)
+                onVideoSaved(false, "Video was too short or failed: ${error.message}")
+            } finally {
+                runCatching { currentRecorder?.reset(); currentRecorder?.release() }
+            }
+            if (file != null && file.exists() && file.length() > 0L) {
+                val saved = saveVideo(file, selectedId ?: "camera")
+                file.delete()
+                if (saved) onVideoSaved(true, "Video saved to DCIM/Izzy Cam")
+                else onVideoSaved(false, "Could not save video to DCIM/Izzy Cam")
+            }
+            onRecordingState(false)
+            val camera = device
+            val id = selectedId
+            if (camera != null && id != null) createPreviewSession(camera, id)
+        }
+    }
+
+    private fun saveVideo(source: File, id: String): Boolean {
+        var uri: Uri? = null
+        return try {
+            val name = "IZZY_CAM2_${id}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Izzy Cam")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+            }
+            uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("MediaStore insert failed")
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Could not open video output")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                context.contentResolver.update(uri, ready, null, null)
+            }
+            true
+        } catch (_: Exception) {
+            uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+            false
+        }
+    }
+
     private fun saveJpeg(bytes: ByteArray, id: String) {
-        var uri: android.net.Uri? = null
+        var uri: Uri? = null
         try {
             val name = "IZZY_CAM2_${id}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
             val values = ContentValues().apply {
@@ -201,6 +350,7 @@ internal class Camera2LensCaptureController(
     }
 
     private fun closeCamera() {
+        if (activeVideo) stopVideo()
         openingId = null
         runCatching { session?.stopRepeating() }
         runCatching { session?.close() }
