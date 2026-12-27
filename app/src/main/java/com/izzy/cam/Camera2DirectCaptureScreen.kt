@@ -233,7 +233,7 @@ private class Camera2DirectCaptureController(
 }
 
 @Composable
-fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, onClose: () -> Unit) {
+fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, initialCameraId: String? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     // Direct open is only attempted for standalone IDs. Physical child cameras need
     // their parent logical camera's output-routing API and are intentionally excluded here.
@@ -244,7 +244,7 @@ fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, onClose:
     }
     val status = remember { mutableStateOf("Select a candidate camera ID to test") }
     val savedMessage = remember { mutableStateOf("") }
-    val selectedId = remember(testableEntries) { mutableStateOf(testableEntries.firstOrNull()?.cameraId.orEmpty()) }
+    val selectedId = remember(testableEntries, initialCameraId) { mutableStateOf(initialCameraId?.takeIf { id -> testableEntries.any { it.cameraId == id } } ?: testableEntries.firstOrNull()?.cameraId.orEmpty()) }
     val textureView = remember { TextureView(context) }
     val controller = remember {
         Camera2DirectCaptureController(
