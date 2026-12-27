@@ -1171,13 +1171,13 @@ fun VwfndrVueCameraApp() {
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
         if (selectedCamera2LensId != null) {
             if (!isRecording) {
-                val rotation = when (orientationLock) {
+                val deviceOrientation = when (orientationLock) {
                     "LANDSCAPE" -> 90
-                    "PORTRAIT" -> 90
+                    "PORTRAIT" -> 0
                     else -> physicalOrientationDegrees
                 }
                 clipProgress = 0f
-                camera2Controller.startVideo(currentFps, is1080p, rotation)
+                camera2Controller.startVideo(currentFps, is1080p, deviceOrientation)
             }
             return
         }
