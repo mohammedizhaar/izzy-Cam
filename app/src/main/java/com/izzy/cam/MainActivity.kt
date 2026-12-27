@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.TextureView
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Range
@@ -407,6 +408,19 @@ fun PermissionGate() {
                 modifier = Modifier.clickable { launcher.launch(permissions) }
             )
         }
+    }
+}
+
+private fun camera2LensDisplayLabel(entry: Camera2DiscoveryEntry): String {
+    val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
+    val equivalent = if (focal > 0f && entry.sensorWidthMm != null && entry.sensorWidthMm > 0f) {
+        focal * 36f / entry.sensorWidthMm
+    } else 0f
+    return when {
+        (entry.minimumFocusDistance ?: 0f) >= 5f -> "MACRO"
+        equivalent in 1f..24f -> "UW"
+        focal > 0f -> "${focal}MM"
+        else -> "CAM"
     }
 }
 
@@ -944,7 +958,6 @@ fun VwfndrVueCameraApp() {
     var showGallery by remember { mutableStateOf(false) }
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
-    var showCamera2Test by remember { mutableStateOf(false) }
     var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
@@ -1040,6 +1053,39 @@ fun VwfndrVueCameraApp() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
+    val camera2TextureView = remember { TextureView(context) }
+    var camera2Status by remember { mutableStateOf("") }
+    val camera2Controller = remember {
+        Camera2DirectCaptureController(
+            context,
+            { message ->
+                camera2Status = message
+                if (message.contains("failed", true) || message.contains("unavailable", true) || message.contains("error", true)) {
+                    ContextCompat.getMainExecutor(context).execute {
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            { success, message ->
+                ContextCompat.getMainExecutor(context).execute {
+                    isCapturingPhoto = false
+                    Toast.makeText(context, message, if (success) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+    }
+    DisposableEffect(camera2Controller) {
+        onDispose { camera2Controller.release() }
+    }
+    LaunchedEffect(selectedCamera2LensId) {
+        val id = selectedCamera2LensId
+        if (id == null) {
+            camera2Controller.close()
+            camera2Status = ""
+        } else if (camera2TextureView.isAvailable) {
+            camera2Controller.open(id, camera2TextureView)
+        }
+    }
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
         val capture = vc ?: return
@@ -1096,6 +1142,12 @@ fun VwfndrVueCameraApp() {
     }
 
     fun captureStillPhoto() {
+        if (selectedCamera2LensId != null) {
+            if (isCapturingPhoto || isRecording) return
+            isCapturingPhoto = true
+            camera2Controller.capture()
+            return
+        }
         val capture = imageCapture ?: return
         if (isCapturingPhoto || isRecording) return
         isCapturingPhoto = true
@@ -1184,10 +1236,17 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken) {
+    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
+            if (selectedCamera2LensId != null) {
+                camera = null
+                previewUseCase = null
+                videoCapture = null
+                imageCapture = null
+                return@LaunchedEffect
+            }
 
         val previewRatio = AspectRatio.RATIO_16_9
         val previewBuilder = Preview.Builder()
@@ -1452,10 +1511,31 @@ fun VwfndrVueCameraApp() {
             ) {
                 // Keep the camera preview in its natural device orientation.
                 // Capture use-case target rotations still control saved media orientation.
-                AndroidView(
-                    factory = { previewView },
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (selectedCamera2LensId == null) {
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AndroidView(
+                        factory = {
+                            camera2TextureView.apply {
+                                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                    override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                                        selectedCamera2LensId?.let { camera2Controller.open(it, this@apply) }
+                                    }
+                                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                                    override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
+                                    override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+                                }
+                                selectedCamera2LensId?.let { id ->
+                                    if (isAvailable) camera2Controller.open(id, this)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 if (activeFilter.overlay != Color.Transparent) {
                     Box(
                         modifier = Modifier
@@ -1596,7 +1676,11 @@ fun VwfndrVueCameraApp() {
                     VwfndrGridCell(
                         modifier = Modifier.weight(1f),
                         topLabel = "LENS",
-                        mainValue = selectedCamera2LensId?.let { id -> selectableCamera2Entries.firstOrNull { it.cameraId == id }?.let { entry -> entry.focalLengthsMm.firstOrNull()?.let { "ID$id • ${it}MM" } ?: "CAM $id" } } ?: currentLens.mmLabel,
+                        mainValue = selectedCamera2LensId?.let { id ->
+                            selectableCamera2Entries.firstOrNull { it.cameraId == id }?.let { entry ->
+                                cameraSensorNames["camera2:$id"]?.takeIf { it.isNotBlank() } ?: camera2LensDisplayLabel(entry)
+                            }
+                        } ?: currentLens.mmLabel,
                         isSelected = false,
                         isDimmed = false,
                         rotateText = isLandscapeShooting,
@@ -1611,12 +1695,13 @@ fun VwfndrVueCameraApp() {
                                 val nextEntry = selectableCamera2Entries.getOrNull(currentIndex + 1)
                                 if (nextEntry != null) {
                                     selectedCamera2LensId = nextEntry.cameraId
-                                    coroutineScope.launch {
-                                        runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
-                                        activeRecording?.stop(); activeRecording = null; isRecording = false
-                                        camera = null; videoCapture = null; imageCapture = null
-                                        showCamera2Test = true
-                                    }
+                                    isPhotoMode = true
+                                    activeRecording?.stop()
+                                    activeRecording = null
+                                    isRecording = false
+                                    camera = null
+                                    videoCapture = null
+                                    imageCapture = null
                                 } else { selectedCamera2LensId = null; lensIdx = (lensIdx + 1) % lensOptions.size }
                             } else { selectedCamera2LensId = null; lensIdx = (lensIdx + 1) % lensOptions.size }
                         }
@@ -1641,12 +1726,12 @@ fun VwfndrVueCameraApp() {
                             .weight(2f)
                             .fillMaxHeight()
                             .background(CellSurface)
-                            .pointerInput(isPhotoMode, isRecording) {
+                            .pointerInput(isPhotoMode, isRecording, selectedCamera2LensId) {
                                 var dragX = 0f
                                 detectHorizontalDragGestures(
                                     onHorizontalDrag = { _, amount -> dragX += amount },
                                     onDragEnd = {
-                                        if (!isRecording && kotlin.math.abs(dragX) > 48f) {
+                                        if (selectedCamera2LensId == null && !isRecording && kotlin.math.abs(dragX) > 48f) {
                                             isPhotoMode = dragX > 0f
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         }
@@ -1671,6 +1756,8 @@ fun VwfndrVueCameraApp() {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (isPhotoMode) {
                                         captureStillPhoto()
+                                    } else if (selectedCamera2LensId != null) {
+                                        Toast.makeText(context, "Video is not supported for this standalone lens yet", Toast.LENGTH_SHORT).show()
                                     } else if (isRecording) {
                                         resumeAfterLensSwitch = false
                                         stopClipRecording()
@@ -1838,35 +1925,7 @@ fun VwfndrVueCameraApp() {
                     }
                 },
                 onOpenEditor = { },
-                onOpenCamera2Test = {
-                    coroutineScope.launch {
-                        runCatching {
-                            val provider = ProcessCameraProvider.getInstance(context).get()
-                            provider.unbindAll()
-                        }
-                        activeRecording?.stop()
-                        activeRecording = null
-                        isRecording = false
-                        camera = null
-                        videoCapture = null
-                        imageCapture = null
-                        showSettingsPage = false
-                        showCamera2Test = true
-                    }
-                },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true }
-            )
-        }
-
-        if (showCamera2Test) {
-            Camera2DirectCaptureScreen(
-                discoveryReport = camera2DiscoveryReport,
-                initialCameraId = selectedCamera2LensId,
-                onClose = {
-                    showCamera2Test = false
-                    cameraRestartToken++
-                    isSettingsExpanded = true
-                }
             )
         }
 
@@ -2544,7 +2603,6 @@ fun CameraSettingsPage(
     disabledLensKeys: Set<String>,
     onToggleLens: (DetectedLens) -> Unit,
     onOpenEditor: () -> Unit,
-    onOpenCamera2Test: () -> Unit,
     onClose: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
@@ -2612,14 +2670,8 @@ fun CameraSettingsPage(
             }
             Text("CAMERA2 DISCOVERY EXPERIMENT • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. No camera is opened and the active CameraX session is untouched.",
+                "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. Discovered standalone lenses can be selected from the main viewfinder.",
                 color = TextDim, fontSize = 10.sp
-            )
-            SettingsChoiceRow(
-                "TEST DISCOVERED CAMERAS",
-                "DIRECT CAMERA2",
-                "OPEN EXPERIMENTAL SHOOTING SCREEN",
-                onOpenCamera2Test
             )
             SettingsChoiceRow(
                 "rescan Camera2 inventory",
