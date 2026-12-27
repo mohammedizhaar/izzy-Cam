@@ -1520,29 +1520,92 @@ private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? 
 @Composable
 fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
     val media = remember { queryIzzyGallery(context) }
-    Column(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("IZZY CAM", color = TextBright, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Text("CAMERA  ✕", color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onClose() }.padding(8.dp))
-        }
-        Text(if (media.isEmpty()) "NO PHOTOS OR VIDEOS YET" else "${media.size} ITEMS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 18.dp, bottom = 10.dp))
-        if (media.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp) }
-        } else {
-            LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(media, key = { it.uri.toString() }) { item ->
-                    val thumbnail by produceState<Bitmap?>(null, item.uri) { value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, item) } }
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).background(CellSurface).clickable {
-                        try { context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(item.uri, item.mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }) }
-                        catch (_: Exception) { Toast.makeText(context, "No app available to open this media", Toast.LENGTH_SHORT).show() }
-                    }, contentAlignment = Alignment.Center) {
-                        if (thumbnail != null) Image(bitmap = thumbnail!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        if (item.mimeType.startsWith("video/")) Text("▶", color = Color.White, fontSize = 21.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 7.dp, vertical = 3.dp))
+    var selectedItem by remember { mutableStateOf<GalleryMedia?>(null) }
+    Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().then(if (selectedItem != null) Modifier.blur(18.dp) else Modifier)) {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Text("gallery", color = TextBright, fontSize = 32.sp, fontWeight = FontWeight.Light)
+                    Text("\${media.size} PHOTOS & CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("CAMERA  ✕", color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onClose() }.padding(8.dp))
+            }
+            if (media.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp)
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    itemsIndexed(
+                        media,
+                        key = { _, item -> item.uri.toString() },
+                        span = { index, _ -> GridItemSpan(if (index % 5 == 0) 4 else 2) }
+                    ) { index, item ->
+                        val thumbnail by produceState<Bitmap?>(null, item.uri) {
+                            value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, item) }
+                        }
+                        val ratio = when {
+                            index % 5 == 0 -> 1.55f
+                            index % 3 == 1 -> 0.78f
+                            else -> 1.08f
+                        }
+                        Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(CellSurface).clickable { selectedItem = item }, contentAlignment = Alignment.Center) {
+                            if (thumbnail != null) {
+                                Image(bitmap = thumbnail!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Text("IZZY CAM", color = TextDim, fontSize = 10.sp)
+                            }
+                            if (item.mimeType.startsWith("video/")) {
+                                Text("▶", color = Color.White, fontSize = 18.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                        }
                     }
                 }
             }
         }
+        selectedItem?.let { item ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { selectedItem = null }, contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.78f).background(Color(0xFF09090A), RoundedCornerShape(12.dp)).clickable(enabled = false) { }, contentAlignment = Alignment.Center) {
+                    if (item.mimeType.startsWith("video/")) {
+                        GalleryVideoPlayer(context, item)
+                    } else {
+                        val fullImage by produceState<Bitmap?>(null, item.uri) {
+                            value = withContext(Dispatchers.IO) {
+                                try {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.contentResolver.loadThumbnail(item.uri, android.util.Size(1600, 1600), null)
+                                    else loadGalleryThumbnail(context, item)
+                                } catch (_: Exception) { null }
+                            }
+                        }
+                        if (fullImage != null) {
+                            Image(bitmap = fullImage!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
+                        }
+                    }
+                    Text("✕", color = TextBright, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun GalleryVideoPlayer(context: Context, item: GalleryMedia) {
+    val player = remember(item.uri) { VideoView(context) }
+    DisposableEffect(player) {
+        player.setVideoURI(item.uri)
+        player.setOnPreparedListener { mediaPlayer ->
+            mediaPlayer.isLooping = true
+            player.start()
+        }
+        onDispose { player.stopPlayback() }
+    }
+    AndroidView(factory = { player }, modifier = Modifier.fillMaxSize())
 }
 
 @OptIn(ExperimentalFoundationApi::class)
