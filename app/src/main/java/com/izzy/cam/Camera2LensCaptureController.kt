@@ -3,7 +3,6 @@ package com.izzy.cam
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
-import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -17,12 +16,11 @@ import android.os.HandlerThread
 import android.provider.MediaStore
 import android.view.Surface
 import android.view.TextureView
-import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class Camera2DirectCaptureController(
+internal class Camera2LensCaptureController(
     private val context: Context,
     private val onStatus: (String) -> Unit,
     private val onPhotoSaved: (Boolean, String) -> Unit
@@ -35,10 +33,12 @@ internal class Camera2DirectCaptureController(
     private var reader: ImageReader? = null
     private var previewSurface: Surface? = null
     private var selectedId: String? = null
+    private var openingId: String? = null
     private var activeAfMode: Int = CaptureRequest.CONTROL_AF_MODE_OFF
     private var released = false
 
     fun open(id: String, textureView: TextureView) {
+        if (selectedId == id && (device != null || openingId == id)) return
         closeCamera()
         selectedId = id
         if (!textureView.isAvailable) {
@@ -74,19 +74,23 @@ internal class Camera2DirectCaptureController(
                 }, handler)
             }
             onStatus("Opening Camera2 ID $id • JPEG ${jpegSize.width}×${jpegSize.height}")
+            openingId = id
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 manager.openCamera(id, object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
                         if (released || selectedId != id) { camera.close(); return }
+                        openingId = null
                         device = camera
                         createPreviewSession(camera, id)
                     }
                     override fun onDisconnected(camera: CameraDevice) {
+                        openingId = null
                         camera.close()
                         if (device === camera) device = null
                         onStatus("ID $id disconnected")
                     }
                     override fun onError(camera: CameraDevice, error: Int) {
+                        openingId = null
                         camera.close()
                         if (device === camera) device = null
                         onStatus("ID $id open error: ${cameraError(error)}")
@@ -95,14 +99,16 @@ internal class Camera2DirectCaptureController(
             } else {
                 manager.openCamera(id, object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
+                        openingId = null
                         device = camera
                         createPreviewSession(camera, id)
                     }
-                    override fun onDisconnected(camera: CameraDevice) { camera.close(); onStatus("ID $id disconnected") }
-                    override fun onError(camera: CameraDevice, error: Int) { camera.close(); onStatus("ID $id open error: ${cameraError(error)}") }
+                    override fun onDisconnected(camera: CameraDevice) { openingId = null; camera.close(); onStatus("ID $id disconnected") }
+                    override fun onError(camera: CameraDevice, error: Int) { openingId = null; camera.close(); onStatus("ID $id open error: ${cameraError(error)}") }
                 }, handler)
             }
         } catch (error: Exception) {
+            openingId = null
             onStatus("ID $id unavailable: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
         }
     }
@@ -195,6 +201,7 @@ internal class Camera2DirectCaptureController(
     }
 
     private fun closeCamera() {
+        openingId = null
         runCatching { session?.stopRepeating() }
         runCatching { session?.close() }
         session = null
