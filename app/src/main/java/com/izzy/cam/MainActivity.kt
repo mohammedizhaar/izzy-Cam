@@ -2836,8 +2836,8 @@ fun VueVlogEditorScreen(
                     Canvas(Modifier.fillMaxSize()) {
                         val sx = trimStart.toFloat() / durationMs * size.width
                         val ex = trimEnd.toFloat() / durationMs * size.width
-                        drawRect(Color.Black.copy(alpha = 0.48f), Offset.Zero, androidx.compose.ui.geometry.Size(sx, size.height))
-                        drawRect(Color.Black.copy(alpha = 0.48f), Offset(ex, 0f), androidx.compose.ui.geometry.Size(size.width - ex, size.height))
+                        drawRect(Color.Black.copy(alpha = 0.48f), Offset.Zero, androidx.compose.ui.geometry.Size(sx, size.height.toFloat()))
+                        drawRect(Color.Black.copy(alpha = 0.48f), Offset(ex, 0f), androidx.compose.ui.geometry.Size(size.width.toFloat() - ex, size.height.toFloat()))
                         drawLine(NeonLime, Offset(sx, 0f), Offset(sx, size.height), 4.dp.toPx())
                         drawLine(NeonLime, Offset(ex, 0f), Offset(ex, size.height), 4.dp.toPx())
                         drawLine(Color.White, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.dp.toPx())
