@@ -804,45 +804,15 @@ fun VwfndrVueCameraApp() {
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             values
         ).build()
-        val photoFilter = activeFilter
         capture.takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                 val uri = result.savedUri
-                coroutineScope.launch {
-                    val filtered = if (uri != null && photoFilter != FilmFilter.NATURAL) {
-                        withContext(Dispatchers.IO) {
-                            try {
-                                val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                    android.graphics.ImageDecoder.decodeBitmap(
-                                        android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
-                                    ) { decoder, _, _ ->
-                                        decoder.isMutableRequired = true
-                                    }
-                                } else {
-                                    context.contentResolver.openInputStream(uri)?.use {
-                                        android.graphics.BitmapFactory.decodeStream(it)
-                                    }
-                                }
-                                if (source != null) {
-                                    source.recycle()
-                                    true
-                                } else false
-                            } catch (_: Exception) {
-                                false
-                            }
-                        }
-                    } else true
-                    if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                        context.contentResolver.update(uri, ready, null, null)
-                    }
-                    isCapturingPhoto = false
-                    Toast.makeText(
-                        context,
-                        if (filtered) "Photo saved to DCIM/Izzy Cam" else "Photo saved; filter processing failed",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                    context.contentResolver.update(uri, ready, null, null)
                 }
+                isCapturingPhoto = false
+                Toast.makeText(context, "Photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
             }
             override fun onError(exception: ImageCaptureException) {
                 isCapturingPhoto = false
