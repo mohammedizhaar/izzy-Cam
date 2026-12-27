@@ -16,6 +16,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.OrientationEventListener
+import android.view.Surface
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Range
@@ -639,7 +641,31 @@ fun VwfndrVueCameraApp() {
     var showSettingsPage by remember { mutableStateOf(false) }
     var isPhotoMode by remember { mutableStateOf(false) }
     var orientationLock by remember { mutableStateOf("AUTO") }
-    val isLandscapeShooting = orientationLock == "LANDSCAPE"
+    var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
+    var cameraTargetRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
+    val isLandscapeShooting = when (orientationLock) {
+        "LANDSCAPE" -> true
+        "PORTRAIT" -> false
+        else -> physicalOrientationDegrees in 45..134 || physicalOrientationDegrees in 225..314
+    }
+    DisposableEffect(context) {
+        val activity = context as? ComponentActivity
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                physicalOrientationDegrees = orientation
+                cameraTargetRotation = when {
+                    orientation in 45..134 -> Surface.ROTATION_270
+                    orientation in 225..314 -> Surface.ROTATION_90
+                    orientation in 135..224 -> Surface.ROTATION_180
+                    else -> Surface.ROTATION_0
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+        onDispose { listener.disable() }
+    }
 
     var is1080p by remember { mutableStateOf(true) }
     val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
@@ -648,8 +674,19 @@ fun VwfndrVueCameraApp() {
     var clipDurIdx by remember { mutableIntStateOf(2) }
 
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var previewUseCase by remember { mutableStateOf<Preview?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    LaunchedEffect(cameraTargetRotation, orientationLock) {
+        val rotation = when (orientationLock) {
+            "LANDSCAPE" -> Surface.ROTATION_90
+            "PORTRAIT" -> Surface.ROTATION_0
+            else -> cameraTargetRotation
+        }
+        previewUseCase?.targetRotation = rotation
+        imageCapture?.targetRotation = rotation
+        videoCapture?.targetRotation = rotation
+    }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
     var resumeAfterLensSwitch by remember { mutableStateOf(false) }
@@ -844,6 +881,8 @@ fun VwfndrVueCameraApp() {
         }
         val preview = previewBuilder.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
+            previewUseCase = it
+            it.targetRotation = cameraTargetRotation
         }
 
         val preferredQuality = if (is1080p && !currentLens.isMacro) Quality.FHD else Quality.HD
@@ -862,7 +901,7 @@ fun VwfndrVueCameraApp() {
             Camera2Interop.Extender(videoBuilder)
                 .setPhysicalCameraId(currentLens.physicalCameraId)
         }
-        val vc = videoBuilder.build()
+        val vc = videoBuilder.build().also { it.targetRotation = cameraTargetRotation }
         videoCapture = vc
         val stillBuilder = ImageCapture.Builder()
             // Keep still capture aligned with the 9:16 portrait viewfinder.
@@ -872,7 +911,7 @@ fun VwfndrVueCameraApp() {
             Camera2Interop.Extender(stillBuilder)
                 .setPhysicalCameraId(currentLens.physicalCameraId)
         }
-        val stillCapture = stillBuilder.build()
+        val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
         imageCapture = stillCapture
 
         val selector = if (currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
@@ -1407,11 +1446,7 @@ fun VwfndrVueCameraApp() {
                 onOrientationLock = { selected ->
                     orientationLock = selected
                     val activity = context as? ComponentActivity
-                    activity?.requestedOrientation = when (selected) {
-                        "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    }
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 onOpenEditor = { },
