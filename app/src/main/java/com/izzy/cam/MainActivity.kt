@@ -1056,7 +1056,7 @@ fun VwfndrVueCameraApp() {
         buildList {
             val chars = activeStabilizationCharacteristics
             if (chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
-                    ?.contains(CameraCharacteristics.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) add("OIS")
+                    ?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) add("OIS")
             if (chars?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
                     ?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) add("EIS")
         }
@@ -1064,9 +1064,6 @@ fun VwfndrVueCameraApp() {
     val availableStabilizationModes = listOf("OFF") + supportedStabilizationModes
     LaunchedEffect(currentLens, selectedCamera2LensId, supportedStabilizationModes) {
         if (stabilizationMode !in availableStabilizationModes) stabilizationMode = "OFF"
-    }
-    LaunchedEffect(stabilizationMode, selectedCamera2LensId) {
-        camera2Controller.setStabilizationMode(stabilizationMode)
     }
     val currentFps = fpsOptions[fpsIdx]
     val currentClipSec = clipDurations[clipDurIdx]
@@ -1107,6 +1104,9 @@ fun VwfndrVueCameraApp() {
                 }
             }
         )
+    }
+    LaunchedEffect(stabilizationMode, selectedCamera2LensId) {
+        camera2Controller.setStabilizationMode(stabilizationMode)
     }
     DisposableEffect(camera2Controller) {
         onDispose { camera2Controller.release() }
@@ -1285,7 +1285,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId) {
+    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId, stabilizationMode) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
