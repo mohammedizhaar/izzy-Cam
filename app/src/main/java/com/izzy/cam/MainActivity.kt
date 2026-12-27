@@ -55,6 +55,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -651,6 +652,11 @@ fun VwfndrVueCameraApp() {
     var orientationLock by remember { mutableStateOf("AUTO") }
     var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
     var cameraTargetRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
+    val landscapePreviewRotation = when {
+        physicalOrientationDegrees in 45..134 -> 90f
+        physicalOrientationDegrees in 225..314 -> -90f
+        else -> 90f
+    }
     val isLandscapeShooting = when (orientationLock) {
         "LANDSCAPE" -> true
         "PORTRAIT" -> false
@@ -1149,7 +1155,7 @@ fun VwfndrVueCameraApp() {
                             .width(maxHeight)
                             .height(maxWidth)
                             .align(Alignment.Center)
-                            .graphicsLayer { rotationZ = 90f }
+                            .graphicsLayer { rotationZ = landscapePreviewRotation }
                     } else {
                         Modifier.fillMaxSize()
                     }
@@ -1556,6 +1562,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VwfndrGridCell(
     modifier: Modifier = Modifier,
