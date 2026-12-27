@@ -428,6 +428,76 @@ data class CameraHardwareEntry(
     val key: String get() = "$parentCameraId|${physicalCameraId.orEmpty()}"
 }
 
+data class CameraXPhysicalDiagnostic(
+    val parentCameraId: String,
+    val logicalMultiCameraSupported: Boolean,
+    val physicalCameraId: String?,
+    val facing: String,
+    val focalLengthsMm: List<Float>,
+    val minimumFocusDistance: Float?,
+    val pixelWidth: Int?,
+    val pixelHeight: Int?,
+    val sensorWidthMm: Float?,
+    val sensorHeightMm: Float?
+)
+
+private fun probeCameraXPhysicalInventory(provider: ProcessCameraProvider): List<CameraXPhysicalDiagnostic> {
+    val results = mutableListOf<CameraXPhysicalDiagnostic>()
+    provider.availableCameraInfos.forEach { parentInfo ->
+        val parentId = runCatching { Camera2CameraInfo.from(parentInfo).cameraId }
+            .getOrElse { "Unknown parent (\${parentInfo.hashCode()})" }
+        val logicalSupported = runCatching { parentInfo.isLogicalMultiCameraSupported }.getOrDefault(false)
+        val physicalInfos = runCatching { parentInfo.physicalCameraInfos }.getOrDefault(emptySet())
+        if (physicalInfos.isEmpty()) {
+            results += CameraXPhysicalDiagnostic(
+                parentCameraId = parentId,
+                logicalMultiCameraSupported = logicalSupported,
+                physicalCameraId = null,
+                facing = "No physical CameraInfo returned",
+                focalLengthsMm = emptyList(),
+                minimumFocusDistance = null,
+                pixelWidth = null,
+                pixelHeight = null,
+                sensorWidthMm = null,
+                sensorHeightMm = null
+            )
+        } else {
+            physicalInfos.forEach { physicalInfo ->
+                val camera2Info = runCatching { Camera2CameraInfo.from(physicalInfo) }.getOrNull()
+                val physicalId = runCatching { camera2Info?.cameraId }.getOrNull()
+                val focalLengths = runCatching {
+                    camera2Info?.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                }.getOrNull()
+                val pixelArray = runCatching {
+                    camera2Info?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+                }.getOrNull()
+                val physicalSize = runCatching {
+                    camera2Info?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                }.getOrNull()
+                val facing = runCatching {
+                    camera2Info?.getCameraCharacteristic(CameraCharacteristics.LENS_FACING)
+                }.getOrNull()
+                val minFocus = runCatching {
+                    camera2Info?.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+                }.getOrNull()
+                results += CameraXPhysicalDiagnostic(
+                    parentCameraId = parentId,
+                    logicalMultiCameraSupported = logicalSupported,
+                    physicalCameraId = physicalId,
+                    facing = cameraFacingLabel(facing),
+                    focalLengthsMm = focalLengths?.toList().orEmpty(),
+                    minimumFocusDistance = minFocus,
+                    pixelWidth = pixelArray?.width,
+                    pixelHeight = pixelArray?.height,
+                    sensorWidthMm = physicalSize?.width,
+                    sensorHeightMm = physicalSize?.height
+                )
+            }
+        }
+    }
+    return results.sortedWith(compareBy<CameraXPhysicalDiagnostic> { it.parentCameraId }.thenBy { it.physicalCameraId.orEmpty() })
+}
+
 data class LegacyCameraDiagnostic(val index: Int, val facing: String, val orientationDegrees: Int)
 
 private fun probeLegacyCameraInventory(): List<LegacyCameraDiagnostic> {
@@ -793,6 +863,7 @@ fun VwfndrVueCameraApp() {
     val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
     val legacyCameraInventory = remember { probeLegacyCameraInventory() }
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
+    var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -834,7 +905,9 @@ fun VwfndrVueCameraApp() {
                 val provider = ProcessCameraProvider.getInstance(context).get()
                 provider.availableCameraInfos.map { info ->
                     runCatching { Camera2CameraInfo.from(info).cameraId }.getOrElse { info.toString() }
-                }.distinct().sorted()
+                }.distinct().sorted().also {
+                    cameraXPhysicalInventory = probeCameraXPhysicalInventory(provider)
+                }
             }.getOrElse { emptyList() }
         }
     }
@@ -1633,6 +1706,7 @@ fun VwfndrVueCameraApp() {
                 hardwareInventory = allCameraHardware,
                 legacyInventory = legacyCameraInventory,
                 cameraXInventory = cameraXInventory,
+                cameraXPhysicalInventory = cameraXPhysicalInventory,
                 sensorNames = cameraSensorNames,
                 onSensorNameChange = { key, value ->
                     val updated = cameraSensorNames.toMutableMap()
@@ -2300,6 +2374,7 @@ fun CameraSettingsPage(
     hardwareInventory: List<CameraHardwareEntry>,
     legacyInventory: List<LegacyCameraDiagnostic>,
     cameraXInventory: List<String>,
+    cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
@@ -2346,6 +2421,28 @@ fun CameraSettingsPage(
             } else {
                 cameraXInventory.forEach { cameraId ->
                     Text("CameraX ID: $cameraId", color = TextBright, fontSize = 11.sp)
+                }
+            }
+            Text("CAMERAX PHYSICAL CAMERA DIAGNOSTICS • \${cameraXPhysicalInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Read-only physical CameraInfo returned by CameraX 1.4+. No camera is opened and the active preview is not rebound.", color = TextDim, fontSize = 10.sp)
+            if (cameraXPhysicalInventory.isEmpty()) {
+                Text("CameraX physical-camera query has not returned results.", color = TextDim, fontSize = 10.sp)
+            } else {
+                cameraXPhysicalInventory.forEach { physical ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .background(CellSurface).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            if (physical.physicalCameraId == null) "PARENT \${physical.parentCameraId} • NO PHYSICAL CHILDREN RETURNED"
+                            else "PHYSICAL \${physical.physicalCameraId} • PARENT \${physical.parentCameraId}",
+                            color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text("Logical multi-camera supported: \${physical.logicalMultiCameraSupported} • Facing: \${physical.facing}", color = TextDim, fontSize = 9.sp)
+                        Text("Focal lengths: \${physical.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "\${it}mm" } ?: "Not reported"} • Min focus: \${physical.minimumFocusDistance?.toString() ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
+                        Text("Pixels: \${physical.pixelWidth?.let { "\${it}×\${physical.pixelHeight}" } ?: "Not reported"} • Sensor: \${physical.sensorWidthMm?.let { "\${it}×\${physical.sensorHeightMm} mm" } ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
+                    }
                 }
             }
             Text("CAMERA HARDWARE INVENTORY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
