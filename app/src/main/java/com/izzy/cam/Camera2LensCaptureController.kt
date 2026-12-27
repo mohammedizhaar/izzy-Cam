@@ -59,6 +59,7 @@ internal class Camera2LensCaptureController(
             val preview = previewSurface ?: return@post
             if (activeVideo) return@post
             runCatching {
+                val id = selectedId ?: return@runCatching
                 val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                     addTarget(preview)
                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
@@ -242,7 +243,7 @@ internal class Camera2LensCaptureController(
                         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                             addTarget(preview)
                             set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                            set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                            applyManualControls(this, id)
                             applyStabilization(this)
                         }.build()
                         configured.setRepeatingRequest(request, null, handler)
