@@ -1830,7 +1830,7 @@ fun VwfndrVueCameraApp() {
                         topLabel = "LENS",
                         mainValue = selectedCamera2LensId?.let { id ->
                             selectableCamera2Entries.firstOrNull { it.cameraId == id }?.let { entry ->
-                                cameraSensorNames["camera2:$id"]?.takeIf { it.isNotBlank() } ?: camera2LensDisplayLabel(entry)
+                                cameraLensNames["camera2:$id"]?.takeIf { it.isNotBlank() } ?: camera2LensDisplayLabel(entry)
                             }
                         } ?: currentLens.mmLabel,
                         isSelected = false,
@@ -1882,7 +1882,7 @@ fun VwfndrVueCameraApp() {
                                 detectHorizontalDragGestures(
                                     onHorizontalDrag = { _, amount -> dragX += amount },
                                     onDragEnd = {
-                                        if (selectedCamera2LensId == null && !isRecording && kotlin.math.abs(dragX) > 48f) {
+                                        if (!isRecording && kotlin.math.abs(dragX) > 48f) {
                                             isPhotoMode = dragX > 0f
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         }
@@ -2861,11 +2861,36 @@ fun CameraSettingsPage(
                             .background(CellSurface).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            "${entry.discoverySource} • ID ${entry.cameraId}" +
-                                (entry.parentLogicalId?.let { " • PARENT $it" } ?: ""),
-                            color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                        )
+                        if (entry.parentLogicalId == null &&
+                            entry.facing == CameraCharacteristics.LENS_FACING_BACK &&
+                            entry.metadataAvailable
+                        ) {
+                            val lensNameKey = "camera2:${entry.cameraId}"
+                            val customLensName = lensNames[lensNameKey].orEmpty()
+                            BasicTextField(
+                                value = customLensName,
+                                onValueChange = { onLensNameChange(lensNameKey, it) },
+                                singleLine = true,
+                                textStyle = TextStyle(color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                decorationBox = { inner ->
+                                    if (customLensName.isBlank()) {
+                                        Text(
+                                            "${camera2LensDisplayLabel(entry)} • ID ${entry.cameraId} • tap to rename",
+                                            color = TextDim,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    inner()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Text(
+                                "${entry.discoverySource} • ID ${entry.cameraId}" +
+                                    (entry.parentLogicalId?.let { " • PARENT $it" } ?: ""),
+                                color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
                         Text(
                             "Facing: ${cameraFacingLabel(entry.facing)} • Hardware: ${cameraHardwareLevelLabel(entry.hardwareLevel)} • Metadata: ${if (entry.metadataAvailable) "available" else "unavailable"}",
                             color = TextDim, fontSize = 9.sp
