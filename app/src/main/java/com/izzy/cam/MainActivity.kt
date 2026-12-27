@@ -923,7 +923,8 @@ fun VwfndrVueCameraApp() {
         mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", setOf("5"))?.toSet() ?: setOf("5"))
     }
     val selectableCamera2Entries = camera2DiscoveryReport.entries.filter {
-        it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK && it.cameraId !in disabledCamera2Ids
+        it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK &&
+            it.cameraId !in disabledCamera2Ids && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
     var cameraSensorNames by remember {
         mutableStateOf(runCatching {
