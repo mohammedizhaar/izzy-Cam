@@ -1985,6 +1985,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
     LaunchedEffect(loadedTodayClips, clipSignature) {
         if (loadedTodayClips == null) return@LaunchedEffect
+        if (todayClips.isNotEmpty() && clips.isEmpty()) return@LaunchedEffect
         if (todayClips.isEmpty() || clips.isEmpty()) {
             renderVersion += 1
             previewFile = null
