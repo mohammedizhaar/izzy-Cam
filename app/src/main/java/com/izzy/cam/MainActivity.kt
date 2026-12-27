@@ -1727,7 +1727,6 @@ fun VwfndrVueCameraApp() {
                                 val nextEntry = selectableCamera2Entries.getOrNull(currentIndex + 1)
                                 if (nextEntry != null) {
                                     selectedCamera2LensId = nextEntry.cameraId
-                                    isPhotoMode = true
                                     activeRecording?.stop()
                                     activeRecording = null
                                     isRecording = false
