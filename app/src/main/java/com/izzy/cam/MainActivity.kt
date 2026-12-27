@@ -59,6 +59,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -540,11 +542,17 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
         // Some dedicated macro modules (including fixed-focus 2MP modules)
         // report a zero minimum-focus distance. Identify those by low sensor
         // resolution and a normal/longer FOV; the ultra-wide remains separate.
+        val isUltraWideCandidate = primaryEq > 0f &&
+            metadata.equivalentFocalLengthMm < primaryEq * 0.78f
+        // Keep a short-FOV ultra-wide from being mislabeled as macro. For
+        // fixed-focus macro modules, use the low-resolution + near-main-FOV
+        // signature even when the OEM reports zero minimum-focus distance.
         val isMacro = metadata.megapixels in 0.5f..4.5f &&
+            !isUltraWideCandidate &&
             (metadata.minFocusDiopters >= 10f ||
                 primaryEq <= 0f ||
-                metadata.equivalentFocalLengthMm >= primaryEq * 0.90f)
-        val isUltraWide = !isMacro && primaryEq > 0f && metadata.equivalentFocalLengthMm < primaryEq * 0.78f
+                metadata.equivalentFocalLengthMm >= primaryEq * 0.78f)
+        val isUltraWide = !isMacro && isUltraWideCandidate
         val isTele = !isMacro && primaryEq > 0f && metadata.equivalentFocalLengthMm > primaryEq * 1.25f
         val tag = when {
             isMacro -> "MACRO"
@@ -683,7 +691,10 @@ fun VwfndrVueCameraApp() {
             "PORTRAIT" -> Surface.ROTATION_0
             else -> cameraTargetRotation
         }
-        previewUseCase?.targetRotation = rotation
+        // The activity remains portrait-locked. Rotate the PreviewView itself
+        // to match the rotated controls; keep its CameraX target in display
+        // coordinates to avoid applying the landscape rotation twice.
+        previewUseCase?.targetRotation = Surface.ROTATION_0
         imageCapture?.targetRotation = rotation
         videoCapture?.targetRotation = rotation
     }
@@ -883,7 +894,7 @@ fun VwfndrVueCameraApp() {
         val preview = previewBuilder.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
             previewUseCase = it
-            it.targetRotation = cameraTargetRotation
+            it.targetRotation = Surface.ROTATION_0
         }
 
         val preferredQuality = if (is1080p && !currentLens.isMacro) Quality.FHD else Quality.HD
@@ -1084,6 +1095,32 @@ fun VwfndrVueCameraApp() {
             .fillMaxSize()
             .background(BgBlack)
             .systemBarsPadding()
+            .pointerInput(showGallery, isRecording) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
+                    var totalX = 0f
+                    var totalY = 0f
+                    var openedGallery = false
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        totalX += change.position.x - change.previousPosition.x
+                        totalY += change.position.y - change.previousPosition.y
+                        if (beganAtRightEdge && !openedGallery && !showGallery && !isRecording &&
+                            totalX < -64.dp.toPx() &&
+                            kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                        ) {
+                            openedGallery = true
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showGallery = true
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 1. CLEAN FULL-TOP VIEWFINDER PREVIEW (SWIPE LEFT FOR GALLERY/EDITOR)
@@ -1092,29 +1129,6 @@ fun VwfndrVueCameraApp() {
                     .weight(1f)
                     .fillMaxWidth()
                     .clipToBounds()
-                    .pointerInput(isRecording) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
-                            var totalX = 0f
-                            var totalY = 0f
-                            var openedGallery = false
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                totalX += change.position.x - change.previousPosition.x
-                                totalY += change.position.y - change.previousPosition.y
-                                if (beganAtRightEdge && !openedGallery && !isRecording &&
-                                    totalX < -64.dp.toPx() &&
-                                    kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
-                                ) {
-                                    openedGallery = true
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showGallery = true
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
                     .pointerInput(isRecording) {
                         var dy = 0f
                         detectVerticalDragGestures(
@@ -1129,14 +1143,25 @@ fun VwfndrVueCameraApp() {
                         ) { _, dragAmount -> dy += dragAmount }
                     }
             ) {
-                AndroidView(
-                    factory = { previewView },
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        if (previewLutEffect != null) {
-                            renderEffect = previewLutEffect
-                        }
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val previewLayout = if (isLandscapeShooting) {
+                        Modifier
+                            .width(maxHeight)
+                            .height(maxWidth)
+                            .align(Alignment.Center)
+                            .graphicsLayer { rotationZ = 90f }
+                    } else {
+                        Modifier.fillMaxSize()
                     }
-                )
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = previewLayout.graphicsLayer {
+                            if (previewLutEffect != null) {
+                                renderEffect = previewLutEffect
+                            }
+                        }
+                    )
+                }
                 if (activeFilter.overlay != Color.Transparent) {
                     Box(
                         modifier = Modifier
@@ -1431,6 +1456,16 @@ fun VwfndrVueCameraApp() {
             }
         }
 
+        // Reserve the narrow right edge for the in-app gallery gesture rather
+        // than letting Android's back gesture swallow the swipe.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(36.dp)
+                .systemGestureExclusion()
+        )
+
         if (showSettingsPage) {
             CameraSettingsPage(
                 is1080p = is1080p,
@@ -1536,12 +1571,10 @@ fun VwfndrGridCell(
         modifier = modifier
             .fillMaxHeight()
             .background(if (isSelected) CellSelected else CellSurface)
-            .pointerInput(onClick, onDoubleClick) {
-                detectTapGestures(
-                    onTap = { onClick() },
-                    onDoubleTap = { onDoubleClick?.invoke() }
-                )
-            }
+            .combinedClickable(
+                onClick = onClick,
+                onDoubleClick = onDoubleClick
+            )
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         if (rotateText) {
