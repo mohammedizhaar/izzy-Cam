@@ -912,7 +912,8 @@ fun VwfndrVueCameraApp() {
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
-    var orientationLock by remember { mutableStateOf("AUTO") }
+    var orientationLock by remember { mutableStateOf(lensPreferences.getString("orientation_lock", "AUTO") ?: "AUTO") }
+    LaunchedEffect(orientationLock) { lensPreferences.edit().putString("orientation_lock", orientationLock).apply() }
     var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
     var cameraTargetRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
     val landscapePreviewRotation = when {
@@ -944,11 +945,14 @@ fun VwfndrVueCameraApp() {
         onDispose { listener.disable() }
     }
 
-    var is1080p by remember { mutableStateOf(true) }
     val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
-    var fpsIdx by remember { mutableIntStateOf(4) }
     val clipDurations = listOf(1, 2, 3, 5, 8, 10, 15, 30, 0)
-    var clipDurIdx by remember { mutableIntStateOf(2) }
+    var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", true)) }
+    var fpsIdx by remember { mutableIntStateOf(fpsOptions.indexOf(lensPreferences.getInt("default_fps", 24)).takeIf { it >= 0 } ?: 4) }
+    var clipDurIdx by remember { mutableIntStateOf(clipDurations.indexOf(lensPreferences.getInt("default_clip_seconds", 3)).takeIf { it >= 0 } ?: 2) }
+    LaunchedEffect(is1080p) { lensPreferences.edit().putBoolean("default_1080p", is1080p).apply() }
+    LaunchedEffect(fpsIdx) { lensPreferences.edit().putInt("default_fps", fpsOptions[fpsIdx.coerceIn(fpsOptions.indices)]).apply() }
+    LaunchedEffect(clipDurIdx) { lensPreferences.edit().putInt("default_clip_seconds", clipDurations[clipDurIdx.coerceIn(clipDurations.indices)]).apply() }
 
     var camera by remember { mutableStateOf<Camera?>(null) }
     var previewUseCase by remember { mutableStateOf<Preview?>(null) }
@@ -1927,9 +1931,10 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 
 @Composable
 fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
-    val todayClips by produceState(initialValue = emptyList<GalleryMedia>(), context) {
+    val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
         value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context) }
     }
+    val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     LaunchedEffect(todayClips) {
         clips.clear()
@@ -1938,7 +1943,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
-    var previewFile by remember { mutableStateOf<File?>(null) }
+    val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
+    val cachedPreview = remember(context) { File(context.cacheDir, "izzy_moments_today.mp4") }
+    var previewFile by remember { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
     var isBuilding by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var buildError by remember { mutableStateOf<String?>(null) }
@@ -1947,33 +1954,44 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
 
-    LaunchedEffect(clipSignature, todayClips) {
+    LaunchedEffect(loadedTodayClips, clipSignature) {
+        if (loadedTodayClips == null) return@LaunchedEffect
         if (todayClips.isEmpty() || clips.isEmpty()) {
             renderVersion += 1
-            previewFile?.delete()
             previewFile = null
+            cachedPreview.delete()
+            momentsPreferences.edit().remove("clip_signature").apply()
             isBuilding = false
             buildError = null
-        } else {
+        } else if (momentsPreferences.getString("clip_signature", null) != clipSignature || !cachedPreview.exists() || cachedPreview.length() == 0L) {
             renderVersion += 1
             val version = renderVersion
-            val output = File(context.cacheDir, "izzy_moments_preview_${version}.mp4")
+            val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
             renderMomentsMontage(context, clips.toList(), output) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
-                        previewFile?.takeIf { it != output }?.delete()
-                        previewFile = output
+                        runCatching {
+                            output.copyTo(cachedPreview, overwrite = true)
+                            momentsPreferences.edit().putString("clip_signature", clipSignature).apply()
+                            output.delete()
+                            previewFile = cachedPreview
+                        }.onFailure {
+                            output.delete()
+                            buildError = it.message ?: "Preview cache failed."
+                        }
                     } else {
                         output.delete()
                         buildError = error
                     }
-                } else {
-                    output.delete()
-                }
+                } else output.delete()
             }
+        } else {
+            previewFile = cachedPreview
+            isBuilding = false
+            buildError = null
         }
     }
 
