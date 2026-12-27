@@ -18,37 +18,11 @@ import android.provider.MediaStore
 import android.view.Surface
 import android.view.TextureView
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private class Camera2DirectCaptureController(
+internal class Camera2DirectCaptureController(
     private val context: Context,
     private val onStatus: (String) -> Unit,
     private val onPhotoSaved: (Boolean, String) -> Unit
@@ -156,9 +130,9 @@ private class Camera2DirectCaptureController(
     }
 
     fun capture() {
-        val camera = device ?: run { onStatus("No camera is open"); return }
-        val activeSession = session ?: run { onStatus("Preview is not ready"); return }
-        val jpeg = reader?.surface ?: run { onStatus("JPEG output is unavailable"); return }
+        val camera = device ?: run { onPhotoSaved(false, "Selected lens is not ready yet"); return }
+        val activeSession = session ?: run { onPhotoSaved(false, "Selected lens preview is not ready"); return }
+        val jpeg = reader?.surface ?: run { onPhotoSaved(false, "JPEG output is unavailable"); return }
         try {
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(jpeg)
@@ -168,12 +142,12 @@ private class Camera2DirectCaptureController(
             }.build()
             activeSession.capture(request, object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: android.hardware.camera2.CaptureFailure) {
-                    onStatus("Capture failed • reason ${failure.reason}")
+                    onPhotoSaved(false, "Photo capture failed • reason ${failure.reason}")
                 }
             }, handler)
             onStatus("Capturing from Camera2 ID ${selectedId ?: "?"}…")
         } catch (error: Exception) {
-            onStatus("Capture request failed: ${error.message}")
+            onPhotoSaved(false, "Photo capture failed: ${error.message}")
         }
     }
 
@@ -225,95 +199,14 @@ private class Camera2DirectCaptureController(
         previewSurface = null
     }
 
+    fun close() {
+        selectedId = null
+        closeCamera()
+    }
+
     fun release() {
         released = true
         closeCamera()
         thread.quitSafely()
-    }
-}
-
-@Composable
-fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, initialCameraId: String? = null, onClose: () -> Unit) {
-    val context = LocalContext.current
-    // Direct open is only attempted for standalone IDs. Physical child cameras need
-    // their parent logical camera's output-routing API and are intentionally excluded here.
-    val testableEntries = remember(discoveryReport) {
-        discoveryReport.entries.filter { it.metadataAvailable && it.parentLogicalId == null }
-            .distinctBy { it.cameraId }
-            .sortedBy { if (it.discoverySource == "CANDIDATE ID PROBE") 0 else 1 }
-    }
-    val status = remember { mutableStateOf("Select a candidate camera ID to test") }
-    val savedMessage = remember { mutableStateOf("") }
-    val selectedId = remember(testableEntries, initialCameraId) { mutableStateOf(initialCameraId?.takeIf { id -> testableEntries.any { it.cameraId == id } } ?: testableEntries.firstOrNull()?.cameraId.orEmpty()) }
-    val textureView = remember { TextureView(context) }
-    val controller = remember {
-        Camera2DirectCaptureController(
-            context,
-            { status.value = it },
-            { success, message ->
-                savedMessage.value = message
-                if (success) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                else status.value = message
-            }
-        )
-    }
-    LaunchedEffect(selectedId.value) {
-        if (selectedId.value.isNotBlank() && textureView.isAvailable) controller.open(selectedId.value, textureView)
-    }
-    DisposableEffect(controller) {
-        onDispose { controller.release() }
-    }
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("CAMERA2 DEVICE TEST", color = Color.White, fontSize = 15.sp)
-            Text("CLOSE ✕", color = Color(0xFFC8E655), fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
-        }
-        Text("Direct Camera2 open • CameraX engine remains separate", color = Color.LightGray, fontSize = 10.sp)
-        if (testableEntries.isEmpty()) {
-            Text("No standalone cameras with readable metadata were discovered. Check Settings → Camera2 diagnostics.", color = Color(0xFFFFC66D), fontSize = 11.sp)
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                testableEntries.forEach { entry ->
-                    Text(
-                        if (selectedId.value == entry.cameraId) "● ID ${entry.cameraId}" else "○ ID ${entry.cameraId}",
-                        color = if (selectedId.value == entry.cameraId) Color(0xFFC8E655) else Color.White,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF202020))
-                            .clickable { selectedId.value = entry.cameraId }.padding(10.dp)
-                    )
-                }
-            }
-            testableEntries.firstOrNull { it.cameraId == selectedId.value }?.let { entry ->
-                Text("${entry.discoverySource} • ${entry.focalLengthsMm.joinToString { "${it}mm" }.ifBlank { "focal length unavailable" }}", color = Color.LightGray, fontSize = 9.sp)
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF111111))) {
-            AndroidView(
-                factory = {
-                    textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                            selectedId.value.takeIf { it.isNotBlank() }?.let { controller.open(it, textureView) }
-                        }
-                        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
-                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
-                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
-                    }
-                    textureView
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Text(status.value, color = Color.White, fontSize = 11.sp)
-        if (savedMessage.value.isNotBlank()) Text(savedMessage.value, color = Color(0xFFC8E655), fontSize = 10.sp)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "TAKE PHOTO",
-            color = Color.Black,
-            fontSize = 14.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
-                .clip(RoundedCornerShape(30.dp))
-                .background(Color(0xFFC8E655))
-                .clickable { controller.capture() }
-                .padding(horizontal = 34.dp, vertical = 15.dp)
-        )
     }
 }
