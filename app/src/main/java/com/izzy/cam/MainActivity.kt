@@ -863,7 +863,7 @@ fun VwfndrVueCameraApp() {
     val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
     val legacyCameraInventory = remember { probeLegacyCameraInventory() }
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
-    var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }
+    var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }\n    var camera2DiscoveryReport by remember {\n        mutableStateOf(runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {\n            Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())\n        })\n    }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -1739,7 +1739,7 @@ fun VwfndrVueCameraApp() {
                 hardwareInventory = allCameraHardware,
                 legacyInventory = legacyCameraInventory,
                 cameraXInventory = cameraXInventory,
-                cameraXPhysicalInventory = cameraXPhysicalInventory,
+                cameraXPhysicalInventory = cameraXPhysicalInventory,\n                camera2DiscoveryReport = camera2DiscoveryReport,\n                onRescanCamera2 = {\n                    camera2DiscoveryReport = runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse {\n                        Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())\n                    }\n                },
                 sensorNames = cameraSensorNames,
                 onSensorNameChange = { key, value ->
                     val updated = cameraSensorNames.toMutableMap()
@@ -2429,7 +2429,7 @@ fun CameraSettingsPage(
     hardwareInventory: List<CameraHardwareEntry>,
     legacyInventory: List<LegacyCameraDiagnostic>,
     cameraXInventory: List<String>,
-    cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
+    cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,\n    camera2DiscoveryReport: Camera2DiscoveryReport,\n    onRescanCamera2: () -> Unit,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
@@ -2499,6 +2499,65 @@ fun CameraSettingsPage(
                         Text("Pixels: ${physical.pixelWidth?.let { "${it}×${physical.pixelHeight}" } ?: "Not reported"} • Sensor: ${physical.sensorWidthMm?.let { "${it}×${physical.sensorHeightMm} mm" } ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
                     }
                 }
+            }
+            Text("CAMERA2 DISCOVERY EXPERIMENT • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. No camera is opened and the active CameraX session is untouched.",
+                color = TextDim, fontSize = 10.sp
+            )
+            SettingsChoiceRow(
+                "rescan Camera2 inventory",
+                "${camera2DiscoveryReport.advertisedCameraIds.size} ADVERTISED • ${camera2DiscoveryReport.physicalChildIds.size} PHYSICAL",
+                "RUN READ-ONLY SCAN",
+                onRescanCamera2
+            )
+            if (camera2DiscoveryReport.entries.isEmpty()) {
+                Text("No Camera2 characteristics were returned.", color = TextDim, fontSize = 10.sp)
+            } else {
+                camera2DiscoveryReport.entries.forEach { entry ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .background(CellSurface).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "${entry.discoverySource} • ID ${entry.cameraId}" +
+                                (entry.parentLogicalId?.let { " • PARENT $it" } ?: ""),
+                            color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Facing: ${cameraFacingLabel(entry.facing)} • Hardware: ${cameraHardwareLevelLabel(entry.hardwareLevel)} • Metadata: ${if (entry.metadataAvailable) "available" else "unavailable"}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text(
+                            "Focal: ${entry.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"} • Min focus: ${entry.minimumFocusDistance?.toString() ?: "Not reported"}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text(
+                            "Sensor: ${entry.sensorWidthMm?.let { "${it}×${entry.sensorHeightMm} mm" } ?: "Not reported"} • Pixels: ${entry.pixelWidth?.let { "${it}×${entry.pixelHeight}" } ?: "Not reported"} • Active: ${entry.activeArrayWidth?.let { "${it}×${entry.activeArrayHeight}" } ?: "Not reported"}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text(
+                            "AF modes: ${entry.autofocusModes.joinToString().ifBlank { "Not reported" }} • Max zoom: ${entry.maxDigitalZoom ?: "Not reported"} • Zoom ratio: ${entry.zoomRatioRange ?: "Not reported"}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text("Capabilities: ${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 9.sp)
+                    }
+                }
+            }
+            Text(
+                "CANDIDATE ID PROBES • ${camera2DiscoveryReport.probeAttempts.count { it.accepted }} ACCEPTED / ${camera2DiscoveryReport.probeAttempts.count { !it.accepted }} REJECTED",
+                color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold
+            )
+            Text(
+                "A rejected candidate only means CameraService did not return characteristics for that ID; it does not prove the physical sensor is absent.",
+                color = TextDim, fontSize = 9.sp
+            )
+            camera2DiscoveryReport.probeAttempts.forEach { attempt ->
+                Text(
+                    "${if (attempt.accepted) "ACCEPTED" else "REJECTED"} • ID ${attempt.cameraId} • ${attempt.detail}",
+                    color = if (attempt.accepted) TextBright else TextDim, fontSize = 9.sp
+                )
             }
             Text("CAMERA HARDWARE INVENTORY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text(
