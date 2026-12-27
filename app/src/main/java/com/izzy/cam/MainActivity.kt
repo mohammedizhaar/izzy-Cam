@@ -76,6 +76,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -190,7 +193,9 @@ private val CellSelected = Color(0xFF151519)
 private val GridLine = Color(0xFF242429)
 private val TextBright = Color(0xFFFFFFFF)
 private val TextDim = Color(0xFF66666E)
-private val NeonLime = Color(0xFFC8E655)
+private var NeonLime = Color(0xFFC8E655)
+private val AccentPalette = listOf(Color(0xFFC8E655), Color(0xFFFF8A32), Color(0xFFB18CFF), Color(0xFF55A9FF), Color(0xFFFFD447))
+private val AccentNames = listOf("LIME GREEN", "ORANGE", "PURPLE", "BLUE", "YELLOW")
 private val RecRed = Color(0xFFFF3B30)
 
 fun formatShutterTime(nanos: Long): String {
@@ -643,6 +648,11 @@ fun VwfndrVueCameraApp() {
     }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
+    }
+    var accentColorIndex by remember { mutableIntStateOf(lensPreferences.getInt("ui_accent_color", 0).coerceIn(0, AccentPalette.lastIndex)) }
+    LaunchedEffect(accentColorIndex) {
+        NeonLime = AccentPalette[accentColorIndex]
+        lensPreferences.edit().putInt("ui_accent_color", accentColorIndex).apply()
     }
     var disabledLensKeys by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_lenses", emptySet())?.toSet() ?: emptySet())
@@ -1321,7 +1331,6 @@ fun VwfndrVueCameraApp() {
                                 .background(
                                     when {
                                         isRecording -> RecRed
-                                        isPhotoMode -> Color(0xFF35B7A5)
                                         else -> NeonLime
                                     }
                                 )
@@ -1350,7 +1359,7 @@ fun VwfndrVueCameraApp() {
                             if (isRecording) {
                                 Box(modifier = Modifier.size(18.dp).background(Color.White, RoundedCornerShape(3.dp)))
                             } else if (isPhotoMode) {
-                                Box(modifier = Modifier.size(25.dp).clip(CircleShape).background(Color.White))
+                                Box(modifier = Modifier.size(25.dp).clip(CircleShape).background(Color.Black))
                             } else {
                                 Canvas(modifier = Modifier.size(24.dp)) {
                                     val c = Color.Black
@@ -1419,6 +1428,17 @@ fun VwfndrVueCameraApp() {
             }
         }
 
+        // ROW 4: orientation tile; remaining slots are reserved for future options.
+        AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
+            Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
+                    orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                })
+                repeat(3) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+            }
+        }
+
         // Reserve the narrow right edge for the in-app gallery gesture rather
         // than letting Android's back gesture swallow the swipe.
         Box(
@@ -1439,14 +1459,8 @@ fun VwfndrVueCameraApp() {
                 currentClipSec = currentClipSec,
                 clipDurations = clipDurations,
                 onClipDuration = { clipDurIdx = clipDurations.indexOf(it).coerceAtLeast(0) },
-                isPhotoMode = isPhotoMode,
-                onPhotoMode = { isPhotoMode = it },
-                orientationLock = orientationLock,
-                onOrientationLock = { selected ->
-                    orientationLock = selected
-                    val activity = context as? ComponentActivity
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                },
+                accentColorIndex = accentColorIndex,
+                onAccentColor = { accentColorIndex = it },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 allLenses = allLensOptions,
                 disabledLensKeys = disabledLensKeys,
@@ -1604,10 +1618,8 @@ fun CameraSettingsPage(
     currentClipSec: Int,
     clipDurations: List<Int>,
     onClipDuration: (Int) -> Unit,
-    isPhotoMode: Boolean,
-    onPhotoMode: (Boolean) -> Unit,
-    orientationLock: String,
-    onOrientationLock: (String) -> Unit,
+    accentColorIndex: Int,
+    onAccentColor: (Int) -> Unit,
     onResetExposure: () -> Unit,
     allLenses: List<DetectedLens>,
     disabledLensKeys: Set<String>,
@@ -1618,38 +1630,24 @@ fun CameraSettingsPage(
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("SETTINGS", color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("settings", color = TextBright, fontSize = 34.sp, fontWeight = FontWeight.Light)
                 Text("DONE  ✕", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
             }
-            Text("CAPTURE MODE", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(false, true).forEach { photo ->
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (isPhotoMode == photo) CellSelected else CellSurface).border(1.dp, if (isPhotoMode == photo) NeonLime else GridLine, RoundedCornerShape(8.dp)).clickable { onPhotoMode(photo) }.padding(16.dp), contentAlignment = Alignment.Center) {
-                        Text(if (photo) "PHOTO" else "VIDEO", color = if (isPhotoMode == photo) NeonLime else TextBright, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Text("ORIENTATION LOCK", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("AUTO", "PORTRAIT", "LANDSCAPE").forEach { option ->
-                    Box(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (orientationLock == option) CellSelected else CellSurface)
-                            .border(1.dp, if (orientationLock == option) NeonLime else GridLine, RoundedCornerShape(8.dp))
-                            .clickable { onOrientationLock(option) }
-                            .padding(vertical = 13.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(option, color = if (orientationLock == option) NeonLime else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("APPEARANCE", color = TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("accent colour", color = TextBright, fontSize = 26.sp, fontWeight = FontWeight.Light)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                AccentPalette.forEachIndexed { index, colour ->
+                    Column(Modifier.weight(1f).clickable { onAccentColor(index) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.fillMaxWidth().height(38.dp).background(colour).border(if (accentColorIndex == index) 3.dp else 1.dp, if (accentColorIndex == index) TextBright else GridLine))
+                        Text(if (accentColorIndex == index) "✓" else AccentNames[index].take(1), color = if (accentColorIndex == index) colour else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
             Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            SettingsChoiceRow("RESOLUTION", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }
-            SettingsChoiceRow("FRAME RATE", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
+            SettingsChoiceRow("resolution", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }
+            SettingsChoiceRow("frame rate", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
             Text("The selected FPS is a capture target; CameraX and the selected lens may use the nearest supported range. Below 24 FPS is finalized during export. 48/60/120 FPS require matching camera hardware support.", color = TextDim, fontSize = 10.sp)
-            SettingsChoiceRow("DEFAULT CLIP LENGTH", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
+            SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
             Text("LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
