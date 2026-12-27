@@ -3,6 +3,7 @@ package com.izzy.cam
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
+import android.content.Intent
 import android.media.MediaScannerConnection
 import android.content.Context
 import android.content.pm.PackageManager
@@ -66,6 +67,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -631,6 +635,7 @@ fun VwfndrVueCameraApp() {
 
     var isSettingsExpanded by remember { mutableStateOf(false) }
     var showVueEditor by remember { mutableStateOf(false) }
+    var showGallery by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
     var isPhotoMode by remember { mutableStateOf(false) }
     var orientationLock by remember { mutableStateOf("AUTO") }
@@ -650,11 +655,7 @@ fun VwfndrVueCameraApp() {
     var resumeAfterLensSwitch by remember { mutableStateOf(false) }
     var clipProgress by remember { mutableFloatStateOf(0f) }
 
-    val recordedClips = remember {
-        mutableStateListOf<RecordedClip>().apply {
-            addAll(loadDraftsFromDisk(context))
-        }
-    }
+    val recordedClips = remember { mutableStateListOf<RecordedClip>() }
     var isExporting by remember { mutableStateOf(false) }
     var isCapturingPhoto by remember { mutableStateOf(false) }
     var flashEnabled by remember { mutableStateOf(false) }
@@ -1052,29 +1053,24 @@ fun VwfndrVueCameraApp() {
                     .fillMaxWidth()
                     .clipToBounds()
                     .pointerInput(isRecording) {
-                        // Observe at Initial pass so the AndroidView camera preview
-                        // cannot consume the horizontal swipe before the parent sees it.
                         awaitEachGesture {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial
-                            )
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
                             var totalX = 0f
                             var totalY = 0f
                             var openedGallery = false
                             do {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                    ?: break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 totalX += change.position.x - change.previousPosition.x
                                 totalY += change.position.y - change.previousPosition.y
-                                if (!openedGallery && !isRecording &&
-                                    totalX < -72.dp.toPx() &&
+                                if (beganAtRightEdge && !openedGallery && !isRecording &&
+                                    totalX < -64.dp.toPx() &&
                                     kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
                                 ) {
                                     openedGallery = true
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showVueEditor = true
+                                    showGallery = true
                                 }
                             } while (event.changes.any { it.pressed })
                         }
@@ -1107,26 +1103,6 @@ fun VwfndrVueCameraApp() {
                             .fillMaxSize()
                             .background(activeFilter.overlay)
                     )
-                }
-
-
-                if (recordedClips.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(12.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Black.copy(alpha = 0.6f))
-                            .clickable(enabled = !isRecording) { showVueEditor = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "DRAFTS (${recordedClips.size}) →",
-                            color = NeonLime,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
 
 
@@ -1438,43 +1414,74 @@ fun VwfndrVueCameraApp() {
                     }
                 },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
-                onOpenEditor = { showSettingsPage = false; showVueEditor = true },
+                onOpenEditor = { },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true }
             )
         }
 
-        if (showVueEditor) {
-            VueVlogEditorScreen(
-                clips = recordedClips,
-                isExporting = isExporting,
-                onReorder = { fromIdx, toIdx ->
-                    if (fromIdx in recordedClips.indices && toIdx in recordedClips.indices && fromIdx != toIdx) {
-                        val item = recordedClips.removeAt(fromIdx)
-                        recordedClips.add(toIdx, item)
-                        saveDraftsManifest(context, recordedClips)
+        if (showGallery) {
+            IzzyGalleryScreen(context = context, onClose = { showGallery = false })
+        }
+    }
+}
+
+
+data class GalleryMedia(val uri: Uri, val mimeType: String, val displayName: String, val dateAdded: Long)
+
+private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
+    val result = mutableListOf<GalleryMedia>()
+    fun collect(collection: Uri, folder: String, oldFolder: File, mime: String) {
+        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATE_ADDED)
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "${MediaStore.MediaColumns.RELATIVE_PATH} = ?" else "${MediaStore.MediaColumns.DATA} LIKE ?"
+        val args = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) arrayOf(folder) else arrayOf(File(oldFolder, "%").absolutePath)
+        context.contentResolver.query(collection, projection, selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val mimeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+            val dateCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            while (c.moveToNext()) result.add(GalleryMedia(
+                Uri.withAppendedPath(collection, c.getLong(idCol).toString()),
+                c.getString(mimeCol) ?: mime, c.getString(nameCol) ?: "Media", c.getLong(dateCol)
+            ))
+        }
+    }
+    val pics = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Izzy Cam")
+    val vids = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Izzy Cam")
+    collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures/Izzy Cam/", pics, "image/jpeg")
+    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies/Izzy Cam/", vids, "video/mp4")
+    return result.sortedByDescending { it.dateAdded }
+}
+
+private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? = try {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.contentResolver.loadThumbnail(item.uri, android.util.Size(360, 360), null)
+    else if (item.mimeType.startsWith("video/")) MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
+    else MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Images.Thumbnails.MINI_KIND, null)
+} catch (_: Exception) { null }
+
+@Composable
+fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
+    val media = remember { queryIzzyGallery(context) }
+    Column(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("IZZY CAM", color = TextBright, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("CAMERA  ✕", color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onClose() }.padding(8.dp))
+        }
+        Text(if (media.isEmpty()) "NO PHOTOS OR VIDEOS YET" else "${media.size} ITEMS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 18.dp, bottom = 10.dp))
+        if (media.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp) }
+        } else {
+            LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(media, key = { it.uri.toString() }) { item ->
+                    val thumbnail by produceState<Bitmap?>(null, item.uri) { value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, item) } }
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).background(CellSurface).clickable {
+                        try { context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(item.uri, item.mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }) }
+                        catch (_: Exception) { Toast.makeText(context, "No app available to open this media", Toast.LENGTH_SHORT).show() }
+                    }, contentAlignment = Alignment.Center) {
+                        if (thumbnail != null) Image(bitmap = thumbnail!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        if (item.mimeType.startsWith("video/")) Text("▶", color = Color.White, fontSize = 21.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 7.dp, vertical = 3.dp))
                     }
-                },
-                onDeleteClip = { idx ->
-                    val removed = recordedClips.removeAt(idx)
-                    removed.file.delete()
-                    saveDraftsManifest(context, recordedClips)
-                },
-                onClose = { if (!isExporting) showVueEditor = false },
-                onExport = {
-                    isExporting = true
-                    exportStitchedClips(
-                        context = context,
-                        clips = recordedClips.toList(),
-                        onComplete = { success, msg ->
-                            isExporting = false
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            if (success) {
-                                showVueEditor = false
-                            }
-                        }
-                    )
                 }
-            )
+            }
         }
     }
 }
@@ -1598,7 +1605,6 @@ fun CameraSettingsPage(
             SettingsChoiceRow("DEFAULT CLIP LENGTH", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
-            SettingsChoiceRow("DRAFT GALLERY", "OPEN EDITOR", "REVIEW AND EXPORT CLIPS", onOpenEditor)
             Spacer(Modifier.weight(1f))
             Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
         }
