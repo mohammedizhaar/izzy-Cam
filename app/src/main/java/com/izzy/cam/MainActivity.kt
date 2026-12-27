@@ -57,6 +57,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -102,6 +103,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -408,6 +410,112 @@ fun PermissionGate() {
     }
 }
 
+private data class CameraHardwareEntry(
+    val parentCameraId: String,
+    val physicalCameraId: String?,
+    val facing: Int?,
+    val hardwareLevel: Int?,
+    val focalLengths: List<Float>,
+    val minimumFocusDistance: Float?,
+    val sensorWidthMm: Float?,
+    val sensorHeightMm: Float?,
+    val pixelWidth: Int?,
+    val pixelHeight: Int?,
+    val capabilities: List<Int>,
+    val flashAvailable: Boolean?,
+    val metadataSource: String
+) {
+    val key: String get() = "$parentCameraId|${physicalCameraId.orEmpty()}"
+}
+
+private fun probeCameraHardware(context: Context): List<CameraHardwareEntry> {
+    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val result = mutableListOf<CameraHardwareEntry>()
+    val ids = try { manager.cameraIdList.toList() } catch (_: Exception) { emptyList() }
+
+    fun entry(parentId: String, physicalId: String?, chars: CameraCharacteristics?, source: String) {
+        result.add(
+            CameraHardwareEntry(
+                parentCameraId = parentId,
+                physicalCameraId = physicalId,
+                facing = chars?.get(CameraCharacteristics.LENS_FACING),
+                hardwareLevel = chars?.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL),
+                focalLengths = chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty(),
+                minimumFocusDistance = chars?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),
+                sensorWidthMm = chars?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width,
+                sensorHeightMm = chars?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.height,
+                pixelWidth = chars?.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.width,
+                pixelHeight = chars?.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.height,
+                capabilities = chars?.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toList().orEmpty(),
+                flashAvailable = chars?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE),
+                metadataSource = source
+            )
+        )
+    }
+
+    ids.forEach { id ->
+        val chars = try { manager.getCameraCharacteristics(id) } catch (_: Exception) { null }
+        entry(id, null, chars, if (chars == null) "Metadata unavailable" else "Camera ID")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && chars != null) {
+            val physicalIds = try { chars.physicalCameraIds.toList().sorted() } catch (_: Exception) { emptyList() }
+            physicalIds.forEach { physicalId ->
+                val physicalChars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try { manager.getCameraCharacteristics(physicalId) } catch (_: Exception) { null }
+                } else null
+                entry(
+                    id,
+                    physicalId,
+                    physicalChars,
+                    when {
+                        physicalChars != null -> "Physical camera metadata"
+                        Build.VERSION.SDK_INT == Build.VERSION_CODES.P -> "Physical ID listed; Android 9 exposes parent metadata only"
+                        else -> "Physical ID listed; metadata unavailable"
+                    }
+                )
+            }
+        }
+    }
+    return result.distinctBy { it.key }
+}
+
+private fun cameraFacingLabel(value: Int?): String = when (value) {
+    CameraCharacteristics.LENS_FACING_BACK -> "BACK"
+    CameraCharacteristics.LENS_FACING_FRONT -> "FRONT"
+    CameraCharacteristics.LENS_FACING_EXTERNAL -> "EXTERNAL"
+    null -> "UNKNOWN"
+    else -> "UNKNOWN ($value)"
+}
+
+private fun cameraHardwareLevelLabel(value: Int?): String = when (value) {
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "FULL"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL 3"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "EXTERNAL"
+    null -> "UNKNOWN"
+    else -> "UNKNOWN ($value)"
+}
+
+private fun cameraCapabilityLabels(values: List<Int>): String = values.map { value ->
+    when (value) {
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE -> "BACKWARD COMPATIBLE"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR -> "MANUAL SENSOR"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING -> "MANUAL POST-PROCESSING"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW -> "RAW"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_PRIVATE_REPROCESSING -> "PRIVATE REPROCESSING"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_READ_SENSOR_SETTINGS -> "READ SENSOR SETTINGS"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BURST_CAPTURE -> "BURST"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_YUV_REPROCESSING -> "YUV REPROCESSING"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT -> "DEPTH OUTPUT"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_CONSTRAINED_HIGH_SPEED_VIDEO -> "HIGH-SPEED VIDEO"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MOTION_TRACKING -> "MOTION TRACKING"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA -> "LOGICAL MULTI-CAMERA"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MONOCHROME -> "MONOCHROME"
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_SECURE_IMAGE_DATA -> "SECURE IMAGE DATA"
+        else -> "CAPABILITY $value"
+    }
+}.joinToString(" • ").ifBlank { "Not reported" }
+
 private data class LensMetadata(
     val cameraId: String,
     val physicalCameraId: String?,
@@ -514,11 +622,10 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) continue
                 val physicalChars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     try { manager.getCameraCharacteristics(physicalId) } catch (_: Exception) { null }
-                } else logicalChars
-                // If an OEM advertises a physical ID but withholds its metadata,
-                // retain it as an unknown auxiliary entry. Do not copy the parent's
-                // focal length/resolution and accidentally label it as another main lens.
-                val physical = readLensMetadata(manager, logicalId, physicalId, physicalChars)
+                } else null
+                // A logical parent's metadata is not the physical sensor's metadata.
+                // Never borrow it: preserve this child as unknown until the OEM exposes its own data.
+                val physical = physicalChars?.let { readLensMetadata(manager, logicalId, physicalId, it) }
                     ?: LensMetadata(
                         cameraId = logicalId,
                         physicalCameraId = physicalId,
@@ -661,6 +768,7 @@ fun VwfndrVueCameraApp() {
             listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false))
         }
     }
+    val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -672,6 +780,12 @@ fun VwfndrVueCameraApp() {
     }
     var disabledLensKeys by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_lenses", emptySet())?.toSet() ?: emptySet())
+    }
+    var cameraSensorNames by remember {
+        mutableStateOf(runCatching {
+            val json = JSONObject(lensPreferences.getString("camera_sensor_names", "{}") ?: "{}")
+            buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
+        }.getOrDefault(emptyMap()))
     }
     val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
         .ifEmpty { allLensOptions.take(1) }
@@ -1482,6 +1596,16 @@ fun VwfndrVueCameraApp() {
                 onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 allLenses = allLensOptions,
+                hardwareInventory = allCameraHardware,
+                sensorNames = cameraSensorNames,
+                onSensorNameChange = { key, value ->
+                    val updated = cameraSensorNames.toMutableMap()
+                    if (value.isBlank()) updated.remove(key) else updated[key] = value
+                    cameraSensorNames = updated
+                    val json = JSONObject()
+                    updated.forEach { (nameKey, nameValue) -> json.put(nameKey, nameValue) }
+                    lensPreferences.edit().putString("camera_sensor_names", json.toString()).apply()
+                },
                 disabledLensKeys = disabledLensKeys,
                 onToggleLens = { lens ->
                     val key = lensPreferenceKey(lens)
@@ -2137,6 +2261,9 @@ fun CameraSettingsPage(
     onAccentColor: (Int) -> Unit,
     onResetExposure: () -> Unit,
     allLenses: List<DetectedLens>,
+    hardwareInventory: List<CameraHardwareEntry>,
+    sensorNames: Map<String, String>,
+    onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
     onToggleLens: (DetectedLens) -> Unit,
     onOpenEditor: () -> Unit,
@@ -2165,8 +2292,53 @@ fun CameraSettingsPage(
             SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
-            Text("LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("All cameras detected by Android are listed. Tap a lens to hide or restore it on the camera screen.", color = TextDim, fontSize = 10.sp)
+            Text("CAMERA HARDWARE INVENTORY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${hardwareInventory.size} entries reported by Android. Logical camera IDs and physical sensor IDs are shown separately; nothing is filtered by lens type.",
+                color = TextDim, fontSize = 10.sp
+            )
+            hardwareInventory.forEach { sensor ->
+                val customName = sensorNames[sensor.key].orEmpty()
+                val fallbackName = if (sensor.physicalCameraId == null) "Camera ${sensor.parentCameraId}" else "Physical sensor ${sensor.physicalCameraId}"
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(CellSurface).padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BasicTextField(
+                        value = customName,
+                        onValueChange = { onSensorNameChange(sensor.key, it) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextBright, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        decorationBox = { inner ->
+                            if (customName.isBlank()) Text(fallbackName + " • tap to name", color = TextDim, fontSize = 14.sp)
+                            inner()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        if (sensor.physicalCameraId == null) "LOGICAL / OPENABLE CAMERA  •  ID ${sensor.parentCameraId}"
+                        else "PHYSICAL SENSOR  •  PARENT ${sensor.parentCameraId}  •  ID ${sensor.physicalCameraId}",
+                        color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Facing: ${cameraFacingLabel(sensor.facing)}  •  Hardware: ${cameraHardwareLevelLabel(sensor.hardwareLevel)}",
+                        color = TextDim, fontSize = 9.sp
+                    )
+                    Text(
+                        "Focal: ${sensor.focalLengths.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"}  •  Min focus: ${sensor.minimumFocusDistance?.let { "${it} diopters" } ?: "Not reported"}",
+                        color = TextDim, fontSize = 9.sp
+                    )
+                    Text(
+                        "Sensor: ${sensor.sensorWidthMm?.let { "${it}mm" } ?: "?"} × ${sensor.sensorHeightMm?.let { "${it}mm" } ?: "?"}  •  Pixels: ${sensor.pixelWidth?.let { "${it}×${sensor.pixelHeight}" } ?: "Not reported"}",
+                        color = TextDim, fontSize = 9.sp
+                    )
+                    Text("Flash: ${sensor.flashAvailable?.toString() ?: "Not reported"}  •  ${sensor.metadataSource}", color = TextDim, fontSize = 9.sp)
+                    Text("Capabilities: ${cameraCapabilityLabels(sensor.capabilities)}", color = TextDim, fontSize = 9.sp)
+                }
+            }
+            Text("CAMERA LENS CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("These are the current viewfinder choices. Tap to hide or restore a choice; the raw hardware inventory above is never filtered.", color = TextDim, fontSize = 10.sp)
             allLenses.forEach { lens ->
                 val key = lensPreferenceKey(lens)
                 val disabled = key in disabledLensKeys
