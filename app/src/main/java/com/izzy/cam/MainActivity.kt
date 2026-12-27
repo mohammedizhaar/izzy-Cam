@@ -1354,9 +1354,15 @@ fun VwfndrVueCameraApp() {
             // Keep still capture aligned with the 9:16 portrait viewfinder.
             .setTargetAspectRatio(AspectRatio.RATIO_16_9)
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-            Camera2Interop.Extender(stillBuilder)
-                .setPhysicalCameraId(currentLens.physicalCameraId)
+        Camera2Interop.Extender(stillBuilder).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+                setPhysicalCameraId(currentLens.physicalCameraId)
+            }
+            setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+            )
         }
         val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
         imageCapture = stillCapture
