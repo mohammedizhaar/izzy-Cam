@@ -428,6 +428,28 @@ data class CameraHardwareEntry(
     val key: String get() = "$parentCameraId|${physicalCameraId.orEmpty()}"
 }
 
+data class LegacyCameraDiagnostic(val index: Int, val facing: String, val orientationDegrees: Int)
+
+private fun probeLegacyCameraInventory(): List<LegacyCameraDiagnostic> {
+    return try {
+        (0 until android.hardware.Camera.getNumberOfCameras()).map { index ->
+            val info = android.hardware.Camera.CameraInfo()
+            android.hardware.Camera.getCameraInfo(index, info)
+            LegacyCameraDiagnostic(
+                index = index,
+                facing = when (info.facing) {
+                    android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK -> "BACK"
+                    android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT -> "FRONT"
+                    else -> "UNKNOWN (${info.facing})"
+                },
+                orientationDegrees = info.orientation
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
 private fun probeCameraHardware(context: Context): List<CameraHardwareEntry> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     val result = mutableListOf<CameraHardwareEntry>()
@@ -769,6 +791,18 @@ fun VwfndrVueCameraApp() {
         }
     }
     val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
+    val legacyCameraInventory = remember { probeLegacyCameraInventory() }
+    var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(showSettingsPage) {
+        if (showSettingsPage) {
+            cameraXInventory = runCatching {
+                val provider = ProcessCameraProvider.getInstance(context).get()
+                provider.availableCameraInfos.map { info ->
+                    runCatching { Camera2CameraInfo.from(info).cameraId }.getOrElse { info.toString() }
+                }.distinct().sorted()
+            }.getOrElse { emptyList() }
+        }
+    }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -1597,6 +1631,8 @@ fun VwfndrVueCameraApp() {
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 allLenses = allLensOptions,
                 hardwareInventory = allCameraHardware,
+                legacyInventory = legacyCameraInventory,
+                cameraXInventory = cameraXInventory,
                 sensorNames = cameraSensorNames,
                 onSensorNameChange = { key, value ->
                     val updated = cameraSensorNames.toMutableMap()
@@ -2262,6 +2298,8 @@ fun CameraSettingsPage(
     onResetExposure: () -> Unit,
     allLenses: List<DetectedLens>,
     hardwareInventory: List<CameraHardwareEntry>,
+    legacyInventory: List<LegacyCameraDiagnostic>,
+    cameraXInventory: List<String>,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
@@ -2292,6 +2330,24 @@ fun CameraSettingsPage(
             SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
+            Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Independent read-only inventories. Camera1 entries are legacy indices; CameraX entries are the IDs CameraX can bind. Neither diagnostic changes the active camera session.", color = TextDim, fontSize = 10.sp)
+            Text("CAMERA1 LEGACY • ${legacyInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            if (legacyInventory.isEmpty()) {
+                Text("Camera1 returned no legacy camera indices (or the legacy API is unavailable).", color = TextDim, fontSize = 10.sp)
+            } else {
+                legacyInventory.forEach { legacy ->
+                    Text("Index ${legacy.index}  •  ${legacy.facing}  •  orientation ${legacy.orientationDegrees}°", color = TextBright, fontSize = 11.sp)
+                }
+            }
+            Text("CAMERAX AVAILABLE CAMERAS • ${cameraXInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            if (cameraXInventory.isEmpty()) {
+                Text("CameraX inventory not available yet, or CameraX reported no bindable cameras.", color = TextDim, fontSize = 10.sp)
+            } else {
+                cameraXInventory.forEach { cameraId ->
+                    Text("CameraX ID: $cameraId", color = TextBright, fontSize = 11.sp)
+                }
+            }
             Text("CAMERA HARDWARE INVENTORY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text(
                 "${hardwareInventory.size} entries reported by Android. Logical camera IDs and physical sensor IDs are shown separately; nothing is filtered by lens type.",
