@@ -891,21 +891,16 @@ fun VwfndrVueCameraApp() {
     var camera2DiscoveryReport by remember { mutableStateOf(Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())) }
     LaunchedEffect(context) {
         val result = withContext(Dispatchers.IO) {
-            listOf(
-                runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) },
-                runCatching { probeCameraHardware(context) }.getOrElse { emptyList() },
-                runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() },
-                runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
-            )
+            val lenses = runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
+            val hardware = runCatching { probeCameraHardware(context) }.getOrElse { emptyList() }
+            val legacy = runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() }
+            val camera2 = runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+            Triple(Triple(lenses, hardware, legacy), camera2, Unit)
         }
-        @Suppress("UNCHECKED_CAST")
-        allLensOptions = result[0] as List<DetectedLens>
-        @Suppress("UNCHECKED_CAST")
-        allCameraHardware = result[1] as List<CameraHardwareEntry>
-        @Suppress("UNCHECKED_CAST")
-        legacyCameraInventory = result[2] as List<LegacyCameraDiagnostic>
-        @Suppress("UNCHECKED_CAST")
-        camera2DiscoveryReport = result[3] as Camera2DiscoveryReport
+        allLensOptions = result.first.first
+        allCameraHardware = result.first.second
+        legacyCameraInventory = result.first.third
+        camera2DiscoveryReport = result.second
     }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
