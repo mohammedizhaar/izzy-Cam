@@ -1055,7 +1055,7 @@ fun VwfndrVueCameraApp() {
     }
     val camera2TextureView = remember { TextureView(context) }
     val camera2Controller = remember {
-        Camera2DirectCaptureController(
+        Camera2LensCaptureController(
             context,
             { message ->
                 if (message.contains("failed", true) || message.contains("unavailable", true) || message.contains("error", true)) {
