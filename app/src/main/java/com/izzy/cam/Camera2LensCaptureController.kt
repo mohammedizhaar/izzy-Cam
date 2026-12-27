@@ -202,7 +202,7 @@ internal class Camera2LensCaptureController(
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     setAudioEncodingBitRate(128000)
                     setAudioSamplingRate(44100)
-                    setOrientationHint(((orientationDegrees % 360) + 360) % 360)
+                    setOrientationHint((((orientationDegrees + 45) / 90) * 90) % 360)
                     prepare()
                 }
                 val recorderSurface = mediaRecorder.surface
@@ -222,6 +222,7 @@ internal class Camera2LensCaptureController(
                                 addTarget(recorderSurface)
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                                 set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                                fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                             }.build()
                             configured.setRepeatingRequest(request, null, handler)
                             mediaRecorder.start()
