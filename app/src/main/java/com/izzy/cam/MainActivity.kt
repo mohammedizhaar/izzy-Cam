@@ -2662,11 +2662,9 @@ fun CameraSettingsPage(
                             color = TextDim, fontSize = 9.sp
                         )
                         Text("Capabilities: ${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 9.sp)
-                        if (entry.parentLogicalId == null) {
-                            Row(Modifier.fillMaxWidth().clickable { onToggleCamera2Id(entry.cameraId) }.padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Independent control • ID ${entry.cameraId}", color = TextBright, fontSize = 10.sp)
-                                Text(if (entry.cameraId in disabledCamera2Ids) "DISABLED" else "ENABLED", color = if (entry.cameraId in disabledCamera2Ids) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
+                        Row(Modifier.fillMaxWidth().clickable { onToggleCamera2Id(entry.cameraId) }.padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Independent control • ID ${entry.cameraId}", color = TextBright, fontSize = 10.sp)
+                            Text(if (entry.cameraId in disabledCamera2Ids) "DISABLED" else "ENABLED", color = if (entry.cameraId in disabledCamera2Ids) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
