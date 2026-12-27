@@ -41,8 +41,41 @@ internal class Camera2LensCaptureController(
     private var selectedId: String? = null
     private var openingId: String? = null
     private var activeAfMode: Int = CaptureRequest.CONTROL_AF_MODE_OFF
+    @Volatile private var stabilizationMode: String = "OFF"
     private var activeVideo = false
     private var released = false
+
+    fun setStabilizationMode(mode: String) {
+        stabilizationMode = mode
+        handler.post {
+            val camera = device ?: return@post
+            val activeSession = session ?: return@post
+            val preview = previewSurface ?: return@post
+            if (activeVideo) return@post
+            runCatching {
+                val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                    addTarget(preview)
+                    set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                    set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                    applyStabilization(this)
+                }.build()
+                activeSession.setRepeatingRequest(request, null, handler)
+            }
+        }
+    }
+
+    private fun applyStabilization(builder: CaptureRequest.Builder) {
+        builder.set(
+            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+            if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+            else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+        )
+        builder.set(
+            CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+            if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+        )
+    }
 
     fun open(id: String, textureView: TextureView) {
         if (selectedId == id && (device != null || openingId == id)) return
@@ -122,6 +155,7 @@ internal class Camera2LensCaptureController(
                             addTarget(preview)
                             set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                             set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
+                            applyStabilization(this)
                         }.build()
                         configured.setRepeatingRequest(request, null, handler)
                         onStatus("PREVIEW RUNNING • CAMERA2 ID $id")
@@ -223,6 +257,7 @@ internal class Camera2LensCaptureController(
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                                 set(CaptureRequest.CONTROL_AF_MODE, activeAfMode)
                                 fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                                applyStabilization(this)
                             }.build()
                             configured.setRepeatingRequest(request, null, handler)
                             mediaRecorder.start()
