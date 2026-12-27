@@ -410,7 +410,7 @@ fun PermissionGate() {
     }
 }
 
-private data class CameraHardwareEntry(
+data class CameraHardwareEntry(
     val parentCameraId: String,
     val physicalCameraId: String?,
     val facing: Int?,
