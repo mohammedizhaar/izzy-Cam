@@ -686,7 +686,7 @@ private fun focalLabel(mm: Float, fallback: String = "LENS"): String =
     if (mm > 0f) "${mm.roundToInt()}MM" else fallback
 
 private fun lensPreferenceKey(lens: DetectedLens): String =
-    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}"
+    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}|${lens.subLabel}|${lens.zoomRatio}"
 
 fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -973,6 +973,7 @@ fun VwfndrVueCameraApp() {
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
+    var stabilizationMode by remember { mutableStateOf("OFF") }
     var orientationLock by remember { mutableStateOf(lensPreferences.getString("orientation_lock", "AUTO") ?: "AUTO") }
     LaunchedEffect(orientationLock) { lensPreferences.edit().putString("orientation_lock", orientationLock).apply() }
     var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
@@ -1043,6 +1044,30 @@ fun VwfndrVueCameraApp() {
     var flashEnabled by remember { mutableStateOf(false) }
 
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
+    val activeStabilizationCharacteristics = remember(currentLens, selectedCamera2LensId, camera2DiscoveryReport) {
+        runCatching {
+            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val id = selectedCamera2LensId
+            if (id != null) manager.getCameraCharacteristics(id)
+            else activeLensCharacteristics(context, null, currentLens)
+        }.getOrNull()
+    }
+    val supportedStabilizationModes = remember(activeStabilizationCharacteristics) {
+        buildList {
+            val chars = activeStabilizationCharacteristics
+            if (chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                    ?.contains(CameraCharacteristics.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) add("OIS")
+            if (chars?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                    ?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) add("EIS")
+        }
+    }
+    val availableStabilizationModes = listOf("OFF") + supportedStabilizationModes
+    LaunchedEffect(currentLens, selectedCamera2LensId, supportedStabilizationModes) {
+        if (stabilizationMode !in availableStabilizationModes) stabilizationMode = "OFF"
+    }
+    LaunchedEffect(stabilizationMode, selectedCamera2LensId) {
+        camera2Controller.setStabilizationMode(stabilizationMode)
+    }
     val currentFps = fpsOptions[fpsIdx]
     val currentClipSec = clipDurations[clipDurIdx]
     val coroutineScope = rememberCoroutineScope()
@@ -1275,9 +1300,20 @@ fun VwfndrVueCameraApp() {
         val previewRatio = AspectRatio.RATIO_16_9
         val previewBuilder = Preview.Builder()
             .setTargetAspectRatio(previewRatio)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-            Camera2Interop.Extender(previewBuilder)
-                .setPhysicalCameraId(currentLens.physicalCameraId)
+        Camera2Interop.Extender(previewBuilder).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+                setPhysicalCameraId(currentLens.physicalCameraId)
+            }
+            setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+            )
+            setCaptureRequestOption(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+            )
         }
         val preview = previewBuilder.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
@@ -1297,9 +1333,20 @@ fun VwfndrVueCameraApp() {
         // by this lens; low-FPS modes are finalized by frame dropping on export.
         val videoBuilder = VideoCapture.Builder(recorder)
             .setTargetFrameRate(Range(currentFps, currentFps))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-            Camera2Interop.Extender(videoBuilder)
-                .setPhysicalCameraId(currentLens.physicalCameraId)
+        Camera2Interop.Extender(videoBuilder).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+                setPhysicalCameraId(currentLens.physicalCameraId)
+            }
+            setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+            )
+            setCaptureRequestOption(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+            )
         }
         val vc = videoBuilder.build().also { it.targetRotation = cameraTargetRotation }
         videoCapture = vc
@@ -1876,14 +1923,27 @@ fun VwfndrVueCameraApp() {
                 }
             }
 
-            // ROW 4: orientation tile plus three reserved tiles for future options.
+            // ROW 4: orientation and per-lens stabilization controls.
             AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
                 Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                     VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
                         orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     })
-                    repeat(3) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+                    VwfndrGridCell(
+                        Modifier.weight(1f),
+                        "STABILIZATION",
+                        if (supportedStabilizationModes.isEmpty()) "OFF" else stabilizationMode,
+                        stabilizationMode != "OFF",
+                        supportedStabilizationModes.isEmpty(),
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            val currentIndex = availableStabilizationModes.indexOf(stabilizationMode).coerceAtLeast(0)
+                            stabilizationMode = availableStabilizationModes[(currentIndex + 1) % availableStabilizationModes.size]
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
+                    repeat(2) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
                 }
             }
         }
