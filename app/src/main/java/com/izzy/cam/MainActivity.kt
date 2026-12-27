@@ -5,13 +5,18 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
-import android.view.View
+import android.util.Range
 import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
@@ -20,13 +25,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraFilter
+import androidx.camera.core.CameraInfo
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -35,29 +46,43 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +93,8 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -76,1522 +103,1947 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import kotlin.coroutines.resume
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class VideoFilter(
-    val label: String,
-    val previewMatrix: FloatArray?,
-    val glMatrix: FloatArray?
-) {
-    CLEAN("CLEAN", null, null),
-    NOIR(
-        "NOIR",
-        floatArrayOf(
-            0.35f, 0.35f, 0.35f, 0f, -10f,
-            0.35f, 0.35f, 0.35f, 0f, -10f,
-            0.35f, 0.35f, 0.35f, 0f, -10f,
-            0f,    0f,    0f,    1f, 0f
-        ),
-        floatArrayOf(
-            0.35f, 0.35f, 0.35f, 0f,
-            0.35f, 0.35f, 0.35f, 0f,
-            0.35f, 0.35f, 0.35f, 0f,
-            0f,    0f,    0f,    1f
-        )
-    ),
-    WARM16(
-        "16MM",
-        floatArrayOf(
-            1.14f, 0.06f, 0f,    0f, 12f,
-            0.03f, 1.04f, 0f,    0f, 6f,
-            0f,    0f,    0.80f, 0f, -4f,
-            0f,    0f,    0f,    1f, 0f
-        ),
-        floatArrayOf(
-            1.14f, 0.03f, 0f,    0f,
-            0.06f, 1.04f, 0f,    0f,
-            0f,    0f,    0.80f, 0f,
-            0.04f, 0.02f, -0.02f, 1f
-        )
-    ),
-    CINE(
-        "CINE",
-        floatArrayOf(
-            1.08f, 0.04f, -0.05f, 0f, 6f,
-            0f,    1.02f, 0.04f,  0f, 2f,
-            -0.06f, 0.08f, 1.12f, 0f, 8f,
-            0f,    0f,    0f,     1f, 0f
-        ),
-        floatArrayOf(
-            1.08f, 0f,    -0.06f, 0f,
-            0.04f, 1.02f, 0.08f,  0f,
-            -0.05f, 0.04f, 1.12f, 0f,
-            0.02f, 0.01f, 0.03f,  1f
-        )
-    ),
-    FLAT(
-        "LOG",
-        floatArrayOf(
-            0.84f, 0.06f, 0.06f, 0f, 18f,
-            0.06f, 0.84f, 0.06f, 0f, 18f,
-            0.06f, 0.06f, 0.84f, 0f, 18f,
-            0f,    0f,    0f,    1f, 0f
-        ),
-        floatArrayOf(
-            0.84f, 0.06f, 0.06f, 0f,
-            0.06f, 0.84f, 0.06f, 0f,
-            0.06f, 0.06f, 0.84f, 0f,
-            0.07f, 0.07f, 0.07f, 1f
-        )
-    )
-}
-
-enum class DialParam(val label: String) {
+enum class DialTarget(val label: String) {
     SHUTTER("SPEED"),
-    ISO("ISO"),
     EV("EV"),
+    ISO("ISO"),
     FOCUS("FOCUS"),
-    ZOOM("ZOOM"),
-    CLIP_LEN("CLIP")
+    CLIP("CLIP")
 }
 
-enum class TileType(val defaultSpan: Int) {
-    LENS(1),
-    SPEED(1),
-    ISO(1),
-    EV(1),
-    FOCUS(1),
-    LOOK(1),
-    CLIP(1),
-    ZOOM(1),
-    DIAL(2),
-    SHUTTER(2)
+enum class FilmFilter(
+    val label: String,
+    val overlay: Color,
+    val matrix4x4: FloatArray,
+    val lutAsset: String? = null
+) {
+    MONOCHROME("MONOCHROME", Color.Transparent, floatArrayOf(
+        0.299f, 0.587f, 0.114f, 0f,
+        0.299f, 0.587f, 0.114f, 0f,
+        0.299f, 0.587f, 0.114f, 0f,
+        0f, 0f, 0f, 1f
+    ), "mono.cube"),
+    NATURAL("NATURAL", Color.Transparent, floatArrayOf(
+        1f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f,
+        0f, 0f, 1f, 0f,
+        0f, 0f, 0f, 1f
+    )),
+    NIHON("NIHON", Color.Transparent, floatArrayOf(
+        0.865f, 0.045f, 0.020f, 0.006f,
+        0.018f, 0.925f, 0.060f, 0.012f,
+        0.028f, 0.095f, 1.105f, 0.045f,
+        0f, 0f, 0f, 1f
+    ), "nihon.cube"),
+    VIVID_FILM("VIVID", Color.Transparent, floatArrayOf(
+        1.12f, 0.025f, -0.015f, 0f,
+        0.015f, 1.08f, 0.005f, 0f,
+        -0.025f, 0.015f, 1.04f, 0f,
+        0.012f, 0.008f, -0.008f, 1f
+    ), "vivid.cube"),
+    FILM("FILM", Color.Transparent, floatArrayOf(
+        1f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f,
+        0f, 0f, 1f, 0f,
+        0f, 0f, 0f, 1f
+    ), "film.cube")
 }
 
-data class TileConfig(
-    val type: TileType,
-    val span: Int
+data class DetectedLens(
+    // CameraX binds to a camera ID exposed by CameraManager. For a physical
+    // lens inside a logical multi-camera, this is the parent logical camera ID.
+    val cameraId: String,
+    val mmLabel: String,
+    val subLabel: String,
+    val isFront: Boolean,
+    val isMacro: Boolean,
+    val zoomRatio: Float = 1f,
+    val useDirectIdFilter: Boolean = true,
+    val opticalFocalLengthMm: Float = 0f,
+    val equivalentFocalLengthMm: Float = 0f,
+    val physicalCameraId: String? = null
 )
-
-enum class AppScreen {
-    CAMERA,
-    EDITOR,
-    SETTINGS
-}
 
 data class RecordedClip(
+    val id: Long,
     val file: File,
-    val durationMs: Long,
-    val filter: VideoFilter
+    val filter: FilmFilter,
+    val targetFps: Int,
+    val is1080p: Boolean,
+    val lensLabel: String,
+    val durationSec: Float,
+    val thumbnail: Bitmap?,
+
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = -1L
 )
+
+private val BgBlack = Color(0xFF000000)
+private val CellSurface = Color(0xFF0A0A0B)
+private val CellSelected = Color(0xFF151519)
+private val GridLine = Color(0xFF242429)
+private val TextBright = Color(0xFFFFFFFF)
+private val TextDim = Color(0xFF66666E)
+private val NeonLime = Color(0xFFC8E655)
+private val RecRed = Color(0xFFFF3B30)
+
+fun formatShutterTime(nanos: Long): String {
+    val seconds = nanos.coerceAtLeast(1L) / 1_000_000_000.0
+    return if (seconds >= 1.0) "${seconds.roundToInt()}S" else "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}"
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+fun activeLensCharacteristics(
+    context: Context,
+    camera: Camera?,
+    lens: DetectedLens
+): CameraCharacteristics? {
+    val cameraId = lens.physicalCameraId
+        ?: camera?.let { Camera2CameraInfo.from(it.cameraInfo).cameraId }
+        ?: return null
+    return try {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        manager.getCameraCharacteristics(cameraId)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+fun supportedShutterRange(
+    context: Context,
+    camera: Camera?,
+    lens: DetectedLens,
+    photoMode: Boolean,
+    fps: Int
+): Range<Long>? {
+    val characteristics = activeLensCharacteristics(context, camera, lens)
+    val exposure = characteristics?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        ?: camera?.let { Camera2CameraInfo.from(it.cameraInfo).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) }
+        ?: return null
+    val maxFrame = characteristics?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)
+        ?: camera?.let { Camera2CameraInfo.from(it.cameraInfo).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) }
+        ?: 30_000_000_000L
+    val capabilities = characteristics?.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+        ?: camera?.let {
+            Camera2CameraInfo.from(it.cameraInfo).getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+        }
+    val manualSensor = capabilities?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) ?: false
+    val lower = exposure.lower.coerceAtLeast(1L)
+    val frameLimit = if (photoMode) 30_000_000_000L else 1_000_000_000L / fps.coerceAtLeast(1)
+    val hardwareLimit = minOf(exposure.upper, maxFrame, frameLimit)
+    val upper = if (!photoMode && !manualSensor) minOf(hardwareLimit, 66_666_666L) else hardwareLimit
+    return Range(lower, upper.coerceAtLeast(lower))
+}
+
+fun getDraftsDir(context: Context): File {
+    val base = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+    return File(base, "drafts").apply { if (!exists()) mkdirs() }
+}
+
+fun saveDraftsManifest(context: Context, clips: List<RecordedClip>) {
+    try {
+        val dir = getDraftsDir(context)
+        val arr = JSONArray()
+        for (c in clips) {
+            if (!c.file.exists()) continue
+            val obj = JSONObject().apply {
+                put("id", c.id)
+                put("fileName", c.file.name)
+                put("filter", c.filter.name)
+                put("targetFps", c.targetFps)
+                put("is1080p", c.is1080p)
+                put("lensLabel", c.lensLabel)
+                put("durationSec", c.durationSec.toDouble())
+                put("trimStartMs", c.trimStartMs)
+                put("trimEndMs", c.trimEndMs)
+            }
+            arr.put(obj)
+        }
+        File(dir, "drafts_manifest.json").writeText(arr.toString())
+    } catch (_: Exception) {
+    }
+}
+
+fun loadDraftsFromDisk(context: Context): List<RecordedClip> {
+    val dir = getDraftsDir(context)
+    val manifest = File(dir, "drafts_manifest.json")
+    val result = mutableListOf<RecordedClip>()
+    val seenNames = mutableSetOf<String>()
+
+    if (manifest.exists()) {
+        try {
+            val arr = JSONArray(manifest.readText())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val name = obj.optString("fileName")
+                val file = File(dir, name)
+                if (file.exists() && file.length() > 0L) {
+                    val meta = extractClipMetadata(file)
+                    val filterName = obj.optString("filter", FilmFilter.NATURAL.name)
+                    val filter = when (filterName) {
+                        "BW" -> FilmFilter.MONOCHROME
+                        "VIVID", "LEICA", "FUJI" -> FilmFilter.VIVID_FILM
+                        else -> FilmFilter.entries.firstOrNull { it.name == filterName } ?: FilmFilter.NATURAL
+                    }
+                    result.add(
+                        RecordedClip(
+                            id = obj.optLong("id", System.nanoTime() + i),
+                            file = file,
+                            filter = filter,
+                            targetFps = obj.optInt("targetFps", 24),
+                            is1080p = obj.optBoolean("is1080p", true),
+                            lensLabel = obj.optString("lensLabel", "25MM"),
+                            durationSec = obj.optDouble("durationSec", meta.first.toDouble()).toFloat(),
+                            thumbnail = meta.second,
+                            trimStartMs = obj.optLong("trimStartMs", 0L),
+                            trimEndMs = obj.optLong("trimEndMs", -1L)
+                        )
+                    )
+                    seenNames.add(name)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    val extraFiles = dir.listFiles { f -> f.isFile && f.extension.equals("mp4", ignoreCase = true) && f.name !in seenNames }
+        ?.sortedBy { it.lastModified() }
+        ?: emptyList()
+
+    for (f in extraFiles) {
+        if (f.length() > 0L) {
+            val meta = extractClipMetadata(f)
+            result.add(
+                RecordedClip(
+                    id = System.nanoTime(),
+                    file = f,
+                    filter = FilmFilter.NATURAL,
+                    targetFps = 24,
+                    is1080p = true,
+                    lensLabel = "25MM",
+                    durationSec = meta.first,
+                    thumbnail = meta.second
+                )
+            )
+        }
+    }
+
+    return result
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
-                    CameraPermissionWrapper()
+            PermissionGate()
+        }
+    }
+}
+
+@Composable
+fun PermissionGate() {
+    val context = LocalContext.current
+    val permissions = remember {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+        } else {
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO
+            )
+        }
+    }
+    var granted by remember {
+        mutableStateOf(permissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        })
+    }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        granted = result.values.all { it }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!granted) launcher.launch(permissions)
+    }
+
+    if (granted) {
+        VwfndrVueCameraApp()
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgBlack),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "TAP TO GRANT CAMERA & MIC",
+                color = TextBright,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { launcher.launch(permissions) }
+            )
+        }
+    }
+}
+
+private data class LensMetadata(
+    val cameraId: String,
+    val physicalCameraId: String?,
+    val facing: Int,
+    val opticalFocalLengthMm: Float,
+    val equivalentFocalLengthMm: Float,
+    val minFocusDiopters: Float,
+    val megapixels: Float,
+    val maxDigitalZoom: Float
+)
+
+private fun readLensMetadata(
+    manager: CameraManager,
+    cameraId: String,
+    physicalCameraId: String? = null
+): LensMetadata? {
+    return try {
+        val chars = manager.getCameraCharacteristics(cameraId)
+        val facing = chars.get(CameraCharacteristics.LENS_FACING) ?: return null
+        val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
+        // Ignore depth-only auxiliary sensors; they are not usable color cameras.
+        if (
+            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT in capabilities &&
+            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE !in capabilities
+        ) return null
+        val opticalFocal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+            ?.filter { it > 0f }
+            ?.minOrNull() ?: return null
+        val sensorSize = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val equivalentFocal = if (sensorSize != null && sensorSize.width > 0f && sensorSize.height > 0f) {
+            // 35mm full-frame diagonal is approximately 43.27mm.
+            // Using the reported physical sensor dimensions avoids the old fixed 5.8x guess.
+            val sensorDiagonal = kotlin.math.hypot(sensorSize.width.toDouble(), sensorSize.height.toDouble()).toFloat()
+            opticalFocal * (43.27f / sensorDiagonal)
+        } else {
+            // If the OEM omits sensor dimensions, show the actual optical focal length;
+            // do not fabricate a 35mm-equivalent value.
+            opticalFocal
+        }
+        val minFocus = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        val pixelArray = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+        val megapixels = if (pixelArray != null) {
+            pixelArray.width.toFloat() * pixelArray.height.toFloat() / 1_000_000f
+        } else 0f
+        val maxZoom = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
+        LensMetadata(
+            cameraId = cameraId,
+            physicalCameraId = physicalCameraId,
+            facing = facing,
+            opticalFocalLengthMm = opticalFocal,
+            equivalentFocalLengthMm = equivalentFocal,
+            minFocusDiopters = minFocus,
+            megapixels = megapixels,
+            maxDigitalZoom = maxZoom
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun focalLabel(mm: Float): String = "${mm.roundToInt()}MM"
+
+fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
+    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val cameraIds = try {
+        manager.cameraIdList.toList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+    if (cameraIds.isEmpty()) {
+        return listOf(
+            DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)
+        )
+    }
+
+    val detected = mutableListOf<DetectedLens>()
+    val backMetadata = mutableListOf<LensMetadata>()
+    val frontMetadata = mutableListOf<LensMetadata>()
+    val standaloneIds = cameraIds.toSet()
+
+    // First collect cameras that Android exposes as independently openable IDs.
+    for (id in cameraIds) {
+        val metadata = readLensMetadata(manager, id) ?: continue
+        if (metadata.facing == CameraCharacteristics.LENS_FACING_FRONT) frontMetadata.add(metadata)
+        else backMetadata.add(metadata)
+    }
+
+    // Also inspect physical sensors hidden behind logical multi-camera IDs.
+    // On Android 10+ these physical IDs can be queried but cannot be opened directly;
+    // CameraX must bind their logical parent and request the corresponding zoom ratio.
+    val logicalParentsWithReadablePhysicalLenses = mutableSetOf<String>()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        for (logicalId in cameraIds) {
+            val logicalChars = try { manager.getCameraCharacteristics(logicalId) } catch (_: Exception) { continue }
+            if (logicalChars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) continue
+            val physicalIds = try { logicalChars.physicalCameraIds } catch (_: Exception) { emptySet<String>() }
+            for (physicalId in physicalIds) {
+                // IDs also listed as standalone cameras are already represented above.
+                if (physicalId in standaloneIds) continue
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) continue
+                val physical = readLensMetadata(manager, physicalId, physicalId) ?: continue
+                if (physical.facing != CameraCharacteristics.LENS_FACING_BACK) continue
+                val parent = readLensMetadata(manager, logicalId) ?: continue
+                // The logical camera is the CameraX-bindable ID. Optical switching is
+                // requested through its zoom ratio, based on the two sensors' real FOVs.
+                if (parent.equivalentFocalLengthMm > 0f) {
+                    backMetadata.add(physical.copy(cameraId = logicalId, physicalCameraId = physicalId))
+                    logicalParentsWithReadablePhysicalLenses.add(logicalId)
                 }
             }
         }
     }
-}
 
-@Composable
-fun CameraPermissionWrapper() {
-    val context = LocalContext.current
-    var hasPermissions by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    // When a logical camera's physical children were readable, show those sensors
+    // instead of also showing the aggregate logical camera as a duplicate lens tile.
+    backMetadata.removeAll {
+        it.physicalCameraId == null && it.cameraId in logicalParentsWithReadablePhysicalLenses
+    }
+
+    val primaryBack = backMetadata
+        .filter { it.physicalCameraId == null || it.cameraId != it.physicalCameraId }
+        .maxByOrNull { it.megapixels }
+        ?: backMetadata.maxByOrNull { it.megapixels }
+    val primaryEq = primaryBack?.equivalentFocalLengthMm ?: 0f
+
+    // Create one tile per real rear camera. Physical children of logical cameras use
+    // their parent ID and an optical zoom ratio; standalone IDs bind directly.
+    for (metadata in backMetadata.distinctBy { it.cameraId to it.physicalCameraId }) {
+        val relativeZoom = if (metadata.physicalCameraId != null && primaryEq > 0f) {
+            metadata.equivalentFocalLengthMm / primaryEq
+        } else 1f
+        // Macro modules are often reported with a much shorter focal length
+        // than the main camera. Do not reject them using a main-camera FOV ratio.
+        // The close-focus capability plus low-resolution sensor distinguishes
+        // the dedicated 2MP macro module on devices such as the Camon 20 Pro 5G.
+        // Some dedicated macro modules (including fixed-focus 2MP modules)
+        // report a zero minimum-focus distance. Identify those by low sensor
+        // resolution and a normal/longer FOV; the ultra-wide remains separate.
+        val isMacro = metadata.megapixels in 0.5f..4.5f &&
+            (metadata.minFocusDiopters >= 10f ||
+                primaryEq <= 0f ||
+                metadata.equivalentFocalLengthMm >= primaryEq * 0.72f)
+        val isUltraWide = !isMacro && primaryEq > 0f && metadata.equivalentFocalLengthMm < primaryEq * 0.78f
+        val isTele = !isMacro && primaryEq > 0f && metadata.equivalentFocalLengthMm > primaryEq * 1.25f
+        val tag = when {
+            isMacro -> "MACRO"
+            isUltraWide -> "ULTRA WIDE"
+            isTele -> "TELE"
+            metadata == primaryBack -> "MAIN"
+            else -> "WIDE"
+        }
+        val mm = focalLabel(metadata.equivalentFocalLengthMm)
+        val label = if (isMacro) "MACRO $mm" else mm
+        detected.add(
+            DetectedLens(
+                cameraId = metadata.cameraId,
+                mmLabel = label,
+                subLabel = tag,
+                isFront = false,
+                isMacro = isMacro,
+                zoomRatio = relativeZoom.coerceAtLeast(0.5f),
+                useDirectIdFilter = true,
+                opticalFocalLengthMm = metadata.opticalFocalLengthMm,
+                equivalentFocalLengthMm = metadata.equivalentFocalLengthMm,
+                physicalCameraId = metadata.physicalCameraId
+            )
         )
     }
 
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        hasPermissions = perms.values.all { it }
+    for (metadata in frontMetadata) {
+        detected.add(
+            DetectedLens(
+                cameraId = metadata.cameraId,
+                mmLabel = focalLabel(metadata.equivalentFocalLengthMm),
+                subLabel = "FRONT",
+                isFront = true,
+                isMacro = false,
+                useDirectIdFilter = true,
+                opticalFocalLengthMm = metadata.opticalFocalLengthMm,
+                equivalentFocalLengthMm = metadata.equivalentFocalLengthMm
+            )
+        )
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasPermissions) {
-            launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-        }
+    // Keep an explicit 2x digital crop option on the primary rear camera.
+    // Its displayed focal length is calculated from the primary lens metadata.
+    if (primaryBack != null) {
+        val twoXEquivalent = primaryBack.equivalentFocalLengthMm * 2f
+        detected.add(
+            DetectedLens(
+                cameraId = primaryBack.cameraId,
+                mmLabel = focalLabel(twoXEquivalent),
+                subLabel = "2X DIGITAL",
+                isFront = false,
+                isMacro = false,
+                zoomRatio = 2f,
+                useDirectIdFilter = true,
+                opticalFocalLengthMm = primaryBack.opticalFocalLengthMm,
+                equivalentFocalLengthMm = twoXEquivalent
+            )
+        )
     }
 
-    if (hasPermissions) {
-        IzzyAppRoot()
-    } else {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            Button(
-                onClick = {
-                    launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCCFF00), contentColor = Color.Black)
-            ) {
-                Text("Enable Camera & Microphone", fontWeight = FontWeight.Bold)
-            }
+    return detected.distinctBy { Triple(it.cameraId, it.physicalCameraId, it.subLabel) }
+        .sortedWith(compareBy<DetectedLens>({ it.isFront }, { it.equivalentFocalLengthMm }, { it.subLabel }))
+        .ifEmpty {
+            listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false))
         }
-    }
 }
 
-@OptIn(ExperimentalCamera2Interop::class)
+@OptIn(ExperimentalCamera2Interop::class, UnstableApi::class)
 @SuppressLint("MissingPermission")
 @Composable
-fun IzzyAppRoot() {
+fun VwfndrVueCameraApp() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptics = LocalHapticFeedback.current
 
-    var currentScreen by remember { mutableStateOf(AppScreen.CAMERA) }
-    var isEditingTiles by remember { mutableStateOf(false) }
-
-    // App Settings
-    var showRuleOfThirds by remember { mutableStateOf(true) }
-    var useFhdQuality by remember { mutableStateOf(true) }
-    var recordAudioEnabled by remember { mutableStateOf(true) }
-    var clearAfterExport by remember { mutableStateOf(false) }
-
-    // Customizable Windows Phone Style Tiles (4 columns per row)
-    val tiles = remember {
-        mutableStateListOf(
-            TileConfig(TileType.LENS, 1),
-            TileConfig(TileType.SPEED, 1),
-            TileConfig(TileType.ISO, 1),
-            TileConfig(TileType.EV, 1),
-            TileConfig(TileType.FOCUS, 1),
-            TileConfig(TileType.LOOK, 1),
-            TileConfig(TileType.CLIP, 1),
-            TileConfig(TileType.ZOOM, 1),
-            TileConfig(TileType.DIAL, 2),
-            TileConfig(TileType.SHUTTER, 2)
-        )
+    val lensOptions = remember {
+        runCatching { probeAllPhysicalLenses(context) }.getOrElse {
+            listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false))
+        }
     }
+    var lensIdx by remember { mutableIntStateOf(0) }
 
-    var activeDialParam by remember { mutableStateOf(DialParam.EV) }
+    var activeFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
 
-    // Direct Toggle Parameters: LENS & LOOK
-    val lensOptions = listOf(
-        "14MM" to 0.6f,
-        "25MM" to 1.0f,
-        "50MM" to 2.0f,
-        "SELF" to -1.0f
-    )
-    var lensIndex by remember { mutableIntStateOf(1) }
-    val useFrontCamera = lensOptions[lensIndex].second < 0f
+    var activeDialTarget by remember { mutableStateOf(DialTarget.EV) }
+    var speedNorm by remember { mutableStateOf<Float?>(null) }
+    var evNorm by remember { mutableFloatStateOf(0.5f) }
+    var isoNorm by remember { mutableStateOf<Float?>(null) }
+    var focusNorm by remember { mutableStateOf<Float?>(null) }
 
-    val filterList = VideoFilter.entries
-    var filterIndex by remember { mutableIntStateOf(0) }
-    val selectedFilter = filterList[filterIndex]
+    var isSettingsExpanded by remember { mutableStateOf(false) }
+    var showVueEditor by remember { mutableStateOf(false) }
+    var showSettingsPage by remember { mutableStateOf(false) }
+    var isPhotoMode by remember { mutableStateOf(false) }
+    var orientationLock by remember { mutableStateOf("AUTO") }
+    val isLandscapeShooting = orientationLock == "LANDSCAPE"
 
-    // Slider-Mapped Parameters: SPEED, ISO, EV, FOCUS, ZOOM, CLIP
-    val shutterOptions = listOf(
-        "AUTO" to null,
-        "15" to 66_666_666L,
-        "30" to 33_333_333L,
-        "50" to 20_000_000L,
-        "60" to 16_666_666L,
-        "120" to 8_333_333L,
-        "250" to 4_000_000L
-    )
-    var shutterIndex by remember { mutableIntStateOf(0) }
-
-    val isoOptions = listOf(
-        "AUTO" to null,
-        "100" to 100,
-        "200" to 200,
-        "400" to 400,
-        "800" to 800,
-        "1600" to 1600,
-        "3200" to 3200
-    )
-    var isoIndex by remember { mutableIntStateOf(0) }
-
-    var evIndex by remember { mutableIntStateOf(0) }
-    var focusNorm by remember { mutableFloatStateOf(0f) }
-    var zoomRatio by remember { mutableFloatStateOf(1.0f) }
-
-    // Clip Durations (0L = FREE / Manual stop only)
-    val clipDurations = listOf(
-        1500L to "1.5S",
-        3000L to "3.0S",
-        5000L to "5.0S",
-        8000L to "8.0S",
-        0L to "FREE"
-    )
-    var durationIndex by remember { mutableIntStateOf(1) }
-    val selectedDurationMs = clipDurations[durationIndex].first
-
-    // Recording & Clips State
-    var isRecording by remember { mutableStateOf(false) }
-    var currentProgress by remember { mutableFloatStateOf(0f) }
-    var elapsedMs by remember { mutableLongStateOf(0L) }
-    var lastRecordedActualMs by remember { mutableLongStateOf(0L) }
-    val recordedClips = remember { mutableStateListOf<RecordedClip>() }
-    var isExporting by remember { mutableStateOf(false) }
+    var is1080p by remember { mutableStateOf(true) }
+    val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
+    var fpsIdx by remember { mutableIntStateOf(4) }
+    val clipDurations = listOf(1, 2, 3, 5, 8, 10, 15, 30, 0)
+    var clipDurIdx by remember { mutableIntStateOf(2) }
 
     var camera by remember { mutableStateOf<Camera?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    var resumeAfterLensSwitch by remember { mutableStateOf(false) }
+    var clipProgress by remember { mutableFloatStateOf(0f) }
+
+    val recordedClips = remember {
+        mutableStateListOf<RecordedClip>().apply {
+            addAll(loadDraftsFromDisk(context))
+        }
+    }
+    var isExporting by remember { mutableStateOf(false) }
+    var isCapturingPhoto by remember { mutableStateOf(false) }
+    var flashEnabled by remember { mutableStateOf(false) }
+
+    val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
+    val currentFps = fpsOptions[fpsIdx]
+    val currentClipSec = clipDurations[clipDurIdx]
+    val coroutineScope = rememberCoroutineScope()
+    val previewLutEffect = remember(context, activeFilter) {
+        LutRenderEffectCompat.create(context, activeFilter)
+    }
 
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            // Preserve source aspect ratio; fit rather than stretch or crop.
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
 
-    LaunchedEffect(selectedFilter) {
-        val matrix = selectedFilter.previewMatrix
-        if (matrix != null) {
-            val paint = Paint().apply {
-                colorFilter = ColorMatrixColorFilter(matrix)
+    fun startClipRecording(vc: VideoCapture<Recorder>?) {
+        val capture = vc ?: return
+        val draftFile = File(getDraftsDir(context), "draft_${System.currentTimeMillis()}.mp4")
+        val outputOptions = FileOutputOptions.Builder(draftFile).build()
+        val capFilter = activeFilter
+        val capFps = currentFps
+        val cap1080 = is1080p && !currentLens.isMacro
+        val capLens = currentLens.mmLabel
+
+        isRecording = true
+        clipProgress = 0f
+
+        activeRecording = capture.output
+            .prepareRecording(context, outputOptions)
+            .withAudioEnabled()
+            .start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    isRecording = false
+                    clipProgress = 0f
+                    if (!event.hasError() && draftFile.exists() && draftFile.length() > 0L) {
+                        val meta = extractClipMetadata(draftFile)
+                        recordedClips.add(
+                            RecordedClip(
+                                id = System.nanoTime(),
+                                file = draftFile,
+                                filter = capFilter,
+                                targetFps = capFps,
+                                is1080p = cap1080,
+                                lensLabel = capLens,
+                                durationSec = meta.first,
+                                thumbnail = meta.second
+                            )
+                        )
+                        saveDraftsManifest(context, recordedClips)
+                    } else {
+                        draftFile.delete()
+                    }
+                    if (resumeAfterLensSwitch) {
+                        resumeAfterLensSwitch = false
+                        startClipRecording(videoCapture)
+                    }
+                }
             }
-            previewView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
-        } else {
-            previewView.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
+
+    fun captureStillPhoto() {
+        val capture = imageCapture ?: return
+        if (isCapturingPhoto || isRecording) return
+        isCapturingPhoto = true
+        val name = "VWFNDR_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/VWFNDR")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val output = ImageCapture.OutputFileOptions.Builder(
+            context.contentResolver,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            values
+        ).build()
+        val photoFilter = activeFilter
+        capture.takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                val uri = result.savedUri
+                coroutineScope.launch {
+                    val filtered = if (uri != null && photoFilter != FilmFilter.NATURAL) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                    android.graphics.ImageDecoder.decodeBitmap(
+                                        android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                                    ) { decoder, _, _ ->
+                                        decoder.isMutableRequired = true
+                                    }
+                                } else {
+                                    context.contentResolver.openInputStream(uri)?.use {
+                                        android.graphics.BitmapFactory.decodeStream(it)
+                                    }
+                                }
+                                if (source != null) {
+                                    val lut = LutProcessor.load(context, photoFilter)
+                                    if (lut != null) {
+                                        val processed = lut.apply(source)
+                                        val wrote = context.contentResolver.openOutputStream(uri, "wt")?.use {
+                                            processed.compress(Bitmap.CompressFormat.JPEG, 96, it)
+                                        } ?: false
+                                        processed.recycle()
+                                        if (source !== processed) source.recycle()
+                                        wrote
+                                    } else {
+                                        source.recycle()
+                                        false
+                                    }
+                                } else false
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                    } else true
+                    if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                        context.contentResolver.update(uri, ready, null, null)
+                    }
+                    isCapturingPhoto = false
+                    Toast.makeText(
+                        context,
+                        if (filtered) "Photo saved to Pictures/VWFNDR" else "Photo saved; filter processing failed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            override fun onError(exception: ImageCaptureException) {
+                isCapturingPhoto = false
+                Toast.makeText(context, "Photo failed: ${exception.message}", Toast.LENGTH_LONG).show()
+            }
+        })
+    }
+
+    fun stopClipRecording() {
+        activeRecording?.stop()
+        activeRecording = null
+    }
+
+    LaunchedEffect(isRecording, currentClipSec) {
+        if (isRecording && currentClipSec > 0) {
+            val totalMs = currentClipSec * 1000L
+            val stepMs = 40L
+            var elapsed = 0L
+            while (isRecording && elapsed < totalMs) {
+                delay(stepMs)
+                elapsed += stepMs
+                clipProgress = (elapsed.toFloat() / totalMs).coerceIn(0f, 1f)
+            }
+            if (isRecording) stopClipRecording()
         }
     }
 
-    // Bind CameraX
-    LaunchedEffect(useFrontCamera, useFhdQuality, currentScreen) {
-        if (currentScreen != AppScreen.CAMERA) return@LaunchedEffect
-        val cameraProvider = ProcessCameraProvider.getInstance(context).get()
-        cameraProvider.unbindAll()
+    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode) {
+        try {
+            val provider = ProcessCameraProvider.getInstance(context).get()
+            provider.unbindAll()
 
-        if (useFrontCamera) {
-            shutterIndex = 0
-            isoIndex = 0
-            zoomRatio = 1.0f
-            focusNorm = 0f
+        val previewRatio = AspectRatio.RATIO_16_9
+        val previewBuilder = Preview.Builder()
+            .setTargetAspectRatio(previewRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            Camera2Interop.Extender(previewBuilder)
+                .setPhysicalCameraId(currentLens.physicalCameraId)
         }
-
-        val preview = Preview.Builder().build().also {
+        val preview = previewBuilder.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
         }
 
-        val qualitySelector = if (useFrontCamera || !useFhdQuality) {
-            QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
-        } else {
-            QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))
-        }
-
+        val preferredQuality = if (is1080p && !currentLens.isMacro) Quality.FHD else Quality.HD
+        val qualitySelector = QualitySelector.fromOrderedList(
+            listOf(preferredQuality, Quality.HD, Quality.SD)
+        )
         val recorder = Recorder.Builder()
             .setQualitySelector(qualitySelector)
             .build()
-        val vc = VideoCapture.withOutput(recorder)
+        // Give CameraX the requested capture rate as a use-case target.
+        // Camera2Interop below still selects the nearest range actually exposed
+        // by this lens; low-FPS modes are finalized by frame dropping on export.
+        val videoBuilder = VideoCapture.Builder(recorder)
+            .setTargetFrameRate(Range(currentFps, currentFps))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            Camera2Interop.Extender(videoBuilder)
+                .setPhysicalCameraId(currentLens.physicalCameraId)
+        }
+        val vc = videoBuilder.build()
         videoCapture = vc
+        val stillBuilder = ImageCapture.Builder()
+            // Keep still capture aligned with the 9:16 portrait viewfinder.
+            .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            Camera2Interop.Extender(stillBuilder)
+                .setPhysicalCameraId(currentLens.physicalCameraId)
+        }
+        val stillCapture = stillBuilder.build()
+        imageCapture = stillCapture
 
-        val selector = if (useFrontCamera) {
+        val selector = if (currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+            CameraSelector.Builder()
+                .addCameraFilter(CameraFilter { cameraInfos: List<CameraInfo> ->
+                    cameraInfos.filter { info ->
+                        Camera2CameraInfo.from(info).cameraId == currentLens.cameraId
+                    }
+                })
+                .build()
+        } else if (currentLens.isFront) {
             CameraSelector.DEFAULT_FRONT_CAMERA
         } else {
             CameraSelector.DEFAULT_BACK_CAMERA
         }
 
-        camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, vc)
-        if (!useFrontCamera) {
-            val targetZoom = lensOptions[lensIndex].second
-            if (targetZoom > 0f) zoomRatio = targetZoom
-        }
-    }
-
-    // Apply Zoom (works live during recording)
-    LaunchedEffect(zoomRatio, camera) {
-        val cam = camera ?: return@LaunchedEffect
-        val zoomState = cam.cameraInfo.zoomState.value
-        val minZ = zoomState?.minZoomRatio ?: 1.0f
-        val maxZ = zoomState?.maxZoomRatio ?: 4.0f
-        cam.cameraControl.setZoomRatio(zoomRatio.coerceIn(minZ, maxZ))
-    }
-
-    // Apply EV Exposure Compensation (works live during recording)
-    LaunchedEffect(evIndex, camera) {
-        val cam = camera ?: return@LaunchedEffect
-        val range = cam.cameraInfo.exposureState.exposureCompensationRange
-        if (range.upper > range.lower) {
-            val clamped = evIndex.coerceIn(range.lower, range.upper)
-            cam.cameraControl.setExposureCompensationIndex(clamped)
-        }
-    }
-
-    // Apply Camera2 Manual Shutter, ISO, and Focus (works live during recording)
-    LaunchedEffect(shutterIndex, isoIndex, focusNorm, useFrontCamera, camera) {
-        val cam = camera ?: return@LaunchedEffect
-        val c2Control = Camera2CameraControl.from(cam.cameraControl)
-        val builder = CaptureRequestOptions.Builder()
-
-        val shutterNs = if (useFrontCamera) null else shutterOptions[shutterIndex].second
-        val isoVal = if (useFrontCamera) null else isoOptions[isoIndex].second
-
-        if (shutterNs == null && isoVal == null) {
-            builder.setCaptureRequestOption(
-                CaptureRequest.CONTROL_AE_MODE,
-                CaptureRequest.CONTROL_AE_MODE_ON
-            )
-        } else {
-            builder.setCaptureRequestOption(
-                CaptureRequest.CONTROL_AE_MODE,
-                CaptureRequest.CONTROL_AE_MODE_OFF
-            )
-            builder.setCaptureRequestOption(
-                CaptureRequest.SENSOR_EXPOSURE_TIME,
-                shutterNs ?: 16_666_666L
-            )
-            builder.setCaptureRequestOption(
-                CaptureRequest.SENSOR_SENSITIVITY,
-                isoVal ?: 400
-            )
-        }
-
-        if (useFrontCamera || focusNorm <= 0.01f) {
-            builder.setCaptureRequestOption(
-                CaptureRequest.CONTROL_AF_MODE,
-                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
-            )
-        } else {
-            builder.setCaptureRequestOption(
-                CaptureRequest.CONTROL_AF_MODE,
-                CaptureRequest.CONTROL_AF_MODE_OFF
-            )
-            builder.setCaptureRequestOption(
-                CaptureRequest.LENS_FOCUS_DISTANCE,
-                focusNorm * 10f
-            )
-        }
-
-        c2Control.setCaptureRequestOptions(builder.build())
-    }
-
-    // Recording Timer Loop (Supports both auto-stop duration and manual stop anytime)
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
-            val startTime = System.currentTimeMillis()
-            while (isRecording) {
-                val elapsed = System.currentTimeMillis() - startTime
-                elapsedMs = elapsed
-                lastRecordedActualMs = elapsed.coerceAtLeast(250L)
-
-                if (selectedDurationMs > 0L) {
-                    currentProgress = (elapsed.toFloat() / selectedDurationMs).coerceIn(0f, 1f)
-                    if (elapsed >= selectedDurationMs) {
-                        lastRecordedActualMs = selectedDurationMs
-                        activeRecording?.stop()
-                        isRecording = false
-                        currentProgress = 0f
-                        elapsedMs = 0L
-                        break
-                    }
-                } else {
-                    // FREE mode: pulse progress bar gently while waiting for manual stop
-                    currentProgress = ((elapsed % 2000L) / 2000f).coerceIn(0.15f, 1f)
-                }
-                delay(16)
-            }
-        }
-    }
-
-    when (currentScreen) {
-        AppScreen.EDITOR -> {
-            GalleryTimelineEditorScreen(
-                clips = recordedClips,
-                isExporting = isExporting,
-                onBack = { currentScreen = AppScreen.CAMERA },
-                onExport = { isExporting = true }
-            )
-        }
-        AppScreen.SETTINGS -> {
-            SettingsScreen(
-                showRuleOfThirds = showRuleOfThirds,
-                onToggleGrid = { showRuleOfThirds = it },
-                useFhdQuality = useFhdQuality,
-                onToggleFhd = { useFhdQuality = it },
-                recordAudioEnabled = recordAudioEnabled,
-                onToggleAudio = { recordAudioEnabled = it },
-                clearAfterExport = clearAfterExport,
-                onToggleClearAfter = { clearAfterExport = it },
-                clipCount = recordedClips.size,
-                onClearAllClips = {
-                    recordedClips.forEach { it.file.delete() }
-                    recordedClips.clear()
-                    Toast.makeText(context, "All draft clips deleted", Toast.LENGTH_SHORT).show()
-                },
-                onBack = { currentScreen = AppScreen.CAMERA }
-            )
-        }
-        AppScreen.CAMERA -> {
-            val shutterScale by animateFloatAsState(if (isRecording) 0.94f else 1.0f, label = "shutterScale")
-            val limeAccent = Color(0xFFCCFF00)
-            val gridBorderColor = Color.White.copy(alpha = 0.16f)
-
-            val evText = when {
-                evIndex > 0 -> "+$evIndex"
-                evIndex < 0 -> "$evIndex"
-                else -> "0.0"
-            }
-            val focusText = if (focusNorm <= 0.01f) "AUTO" else "${(focusNorm * 100).roundToInt()}%"
-
-            val (dialNormalized, dialReadout) = when (activeDialParam) {
-                DialParam.SHUTTER -> (shutterIndex.toFloat() / (shutterOptions.size - 1)) to shutterOptions[shutterIndex].first
-                DialParam.ISO -> (isoIndex.toFloat() / (isoOptions.size - 1)) to isoOptions[isoIndex].first
-                DialParam.EV -> ((evIndex + 6).toFloat() / 12f).coerceIn(0f, 1f) to "EV $evText"
-                DialParam.FOCUS -> focusNorm to "MF $focusText"
-                DialParam.ZOOM -> ((zoomRatio - 0.6f) / (5.0f - 0.6f)).coerceIn(0f, 1f) to "${String.format("%.1f", zoomRatio)}×"
-                DialParam.CLIP_LEN -> (durationIndex.toFloat() / (clipDurations.size - 1)) to clipDurations[durationIndex].second
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                // 1. PLAIN, BORDERLESS VIEWFINDER
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    AndroidView(
-                        factory = { previewView },
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    if (showRuleOfThirds) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val thirdW = size.width / 3f
-                            val thirdH = size.height / 3f
-                            val guideColor = Color.White.copy(alpha = 0.22f)
-                            drawLine(guideColor, Offset(thirdW, 0f), Offset(thirdW, size.height), 1.dp.toPx())
-                            drawLine(guideColor, Offset(thirdW * 2, 0f), Offset(thirdW * 2, size.height), 1.dp.toPx())
-                            drawLine(guideColor, Offset(0f, thirdH), Offset(size.width, thirdH), 1.dp.toPx())
-                            drawLine(guideColor, Offset(0f, thirdH * 2), Offset(size.width, thirdH * 2), 1.dp.toPx())
-                        }
-                    }
-
-                    // Top Bar: Segmented Progress + Settings + Tile Edit + Gallery
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            recordedClips.forEach { _ ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .background(Color.White)
-                                )
-                            }
-                            if (isRecording || recordedClips.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .background(Color.White.copy(alpha = 0.25f))
-                                ) {
-                                    if (isRecording) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(currentProgress)
-                                                .fillMaxHeight()
-                                                .background(Color(0xFFFF3B30))
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                // Settings Button
-                                Box(
-                                    modifier = Modifier
-                                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
-                                        .clickable(enabled = !isRecording) { currentScreen = AppScreen.SETTINGS }
-                                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                                ) {
-                                    Text("⚙", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                // Customize Windows Phone Tiles Toggle
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            if (isEditingTiles) limeAccent else Color.Black.copy(alpha = 0.65f),
-                                            RoundedCornerShape(4.dp)
-                                        )
-                                        .clickable(enabled = !isRecording) { isEditingTiles = !isEditingTiles }
-                                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = if (isEditingTiles) "DONE" else "TILES",
-                                        color = if (isEditingTiles) Color.Black else Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                            }
-
-                            val totalSec = (recordedClips.sumOf { it.durationMs } + (if (isRecording) elapsedMs else 0L)) / 1000.0
-                            Text(
-                                text = if (isRecording) "REC ${String.format("%.1fs", totalSec)} (TAP ■ TO STOP)"
-                                else "${recordedClips.size} CLIPS • ${String.format("%.1fs", totalSec)}",
-                                color = if (isRecording) Color(0xFFFF3B30) else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-
-                            // Gallery / Editor Button
-                            Box(
-                                modifier = Modifier
-                                    .background(
-                                        if (recordedClips.isNotEmpty()) limeAccent else Color.Black.copy(alpha = 0.65f),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .clickable(enabled = !isRecording && !isExporting) {
-                                        currentScreen = AppScreen.EDITOR
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = if (recordedClips.isNotEmpty()) "EDIT (${recordedClips.size})" else "GALLERY",
-                                    color = if (recordedClips.isNotEmpty()) Color.Black else Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 2. ADJUSTABLE WINDOWS PHONE STYLE TILE DECK
-                val rows = buildTileRows(tiles, maxCols = 4)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Black)
-                ) {
-                    rows.forEach { rowTiles ->
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(gridBorderColor))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(84.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            rowTiles.forEachIndexed { colIdx, tile ->
-                                val globalIdx = tiles.indexOf(tile)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(tile.span.toFloat())
-                                        .fillMaxHeight()
-                                ) {
-                                    when (tile.type) {
-                                        TileType.LENS -> {
-                                            ProGridCell(
-                                                label = "LENS",
-                                                value = lensOptions[lensIndex].first,
-                                                subLabel = "TAP TO SWITCH",
-                                                isActive = true,
-                                                onClick = {
-                                                    if (!isRecording) {
-                                                        lensIndex = (lensIndex + 1) % lensOptions.size
-                                                    }
-                                                }
-                                            )
-                                        }
-                                        TileType.LOOK -> {
-                                            ProGridCell(
-                                                label = "LOOK",
-                                                value = selectedFilter.label,
-                                                subLabel = "TAP TO SWITCH",
-                                                isActive = selectedFilter != VideoFilter.CLEAN,
-                                                onClick = {
-                                                    filterIndex = (filterIndex + 1) % filterList.size
-                                                }
-                                            )
-                                        }
-                                        TileType.SPEED -> {
-                                            ProGridCell(
-                                                label = "SPEED",
-                                                value = shutterOptions[shutterIndex].first,
-                                                isActive = activeDialParam == DialParam.SHUTTER,
-                                                onClick = { activeDialParam = DialParam.SHUTTER }
-                                            )
-                                        }
-                                        TileType.ISO -> {
-                                            ProGridCell(
-                                                label = "ISO",
-                                                value = isoOptions[isoIndex].first,
-                                                isActive = activeDialParam == DialParam.ISO,
-                                                onClick = { activeDialParam = DialParam.ISO }
-                                            )
-                                        }
-                                        TileType.EV -> {
-                                            ProGridCell(
-                                                label = "EV",
-                                                value = evText,
-                                                isActive = activeDialParam == DialParam.EV,
-                                                onClick = { activeDialParam = DialParam.EV }
-                                            )
-                                        }
-                                        TileType.FOCUS -> {
-                                            ProGridCell(
-                                                label = "FOCUS",
-                                                value = focusText,
-                                                isActive = activeDialParam == DialParam.FOCUS,
-                                                onClick = { activeDialParam = DialParam.FOCUS }
-                                            )
-                                        }
-                                        TileType.ZOOM -> {
-                                            ProGridCell(
-                                                label = "ZOOM",
-                                                value = "${String.format("%.1f", zoomRatio)}×",
-                                                isActive = activeDialParam == DialParam.ZOOM,
-                                                onClick = { activeDialParam = DialParam.ZOOM }
-                                            )
-                                        }
-                                        TileType.CLIP -> {
-                                            ProGridCell(
-                                                label = "CLIP",
-                                                value = clipDurations[durationIndex].second,
-                                                isActive = activeDialParam == DialParam.CLIP_LEN,
-                                                onClick = { activeDialParam = DialParam.CLIP_LEN }
-                                            )
-                                        }
-                                        TileType.DIAL -> {
-                                            // Slider stays active even while recording!
-                                            ProgrammableCellDial(
-                                                paramKey = activeDialParam,
-                                                paramLabel = activeDialParam.label,
-                                                normalizedValue = dialNormalized,
-                                                readout = dialReadout,
-                                                accentColor = limeAccent,
-                                                enabled = !isEditingTiles,
-                                                onValueChange = { newNorm ->
-                                                    when (activeDialParam) {
-                                                        DialParam.SHUTTER -> {
-                                                            shutterIndex = (newNorm * (shutterOptions.size - 1)).roundToInt()
-                                                                .coerceIn(0, shutterOptions.size - 1)
-                                                        }
-                                                        DialParam.ISO -> {
-                                                            isoIndex = (newNorm * (isoOptions.size - 1)).roundToInt()
-                                                                .coerceIn(0, isoOptions.size - 1)
-                                                        }
-                                                        DialParam.EV -> {
-                                                            evIndex = ((newNorm * 12f) - 6f).roundToInt().coerceIn(-6, 6)
-                                                        }
-                                                        DialParam.FOCUS -> {
-                                                            focusNorm = if (newNorm < 0.04f) 0f else newNorm.coerceIn(0f, 1f)
-                                                        }
-                                                        DialParam.ZOOM -> {
-                                                            zoomRatio = (0.6f + newNorm * (5.0f - 0.6f)).coerceIn(0.6f, 5.0f)
-                                                        }
-                                                        DialParam.CLIP_LEN -> {
-                                                            durationIndex = (newNorm * (clipDurations.size - 1)).roundToInt()
-                                                                .coerceIn(0, clipDurations.size - 1)
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        }
-                                        TileType.SHUTTER -> {
-                                            // Tap once to start recording; tap again ANYTIME to manually stop recording regardless of clip size
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 8.dp, vertical = 10.dp)
-                                            ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .scale(shutterScale)
-                                                        .clip(CircleShape)
-                                                        .background(if (isRecording) Color(0xFFFF3B30) else limeAccent)
-                                                        .clickable(enabled = !isExporting && !isEditingTiles) {
-                                                            if (isRecording) {
-                                                                // Manual stop anytime regardless of preset clip length!
-                                                                activeRecording?.stop()
-                                                                isRecording = false
-                                                                currentProgress = 0f
-                                                                elapsedMs = 0L
-                                                            } else {
-                                                                val vc = videoCapture ?: return@clickable
-                                                                val clipFile = File(context.cacheDir, "izzy_${System.currentTimeMillis()}.mp4")
-                                                                val outputOptions = FileOutputOptions.Builder(clipFile).build()
-                                                                val capturedFilter = selectedFilter
-                                                                lastRecordedActualMs = 0L
-                                                                val pendingRec = vc.output.prepareRecording(context, outputOptions)
-                                                                val recordingWithAudio = if (recordAudioEnabled) {
-                                                                    pendingRec.withAudioEnabled()
-                                                                } else {
-                                                                    pendingRec
-                                                                }
-                                                                activeRecording = recordingWithAudio
-                                                                    .start(ContextCompat.getMainExecutor(context)) { event ->
-                                                                        when (event) {
-                                                                            is VideoRecordEvent.Start -> isRecording = true
-                                                                            is VideoRecordEvent.Finalize -> {
-                                                                                isRecording = false
-                                                                                currentProgress = 0f
-                                                                                elapsedMs = 0L
-                                                                                if (!event.hasError()) {
-                                                                                    val finalDur = if (lastRecordedActualMs > 0L) {
-                                                                                        lastRecordedActualMs
-                                                                                    } else {
-                                                                                        selectedDurationMs.coerceAtLeast(500L)
-                                                                                    }
-                                                                                    recordedClips.add(
-                                                                                        RecordedClip(clipFile, finalDur, capturedFilter)
-                                                                                    )
-                                                                                } else {
-                                                                                    clipFile.delete()
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                            }
-                                                        }
-                                                ) {
-                                                    if (isRecording) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(18.dp)
-                                                                    .clip(RoundedCornerShape(3.dp))
-                                                                    .background(Color.White)
-                                                            )
-                                                            Text(
-                                                                text = "STOP",
-                                                                color = Color.White,
-                                                                fontSize = 13.sp,
-                                                                fontWeight = FontWeight.ExtraBold
-                                                            )
-                                                        }
-                                                    } else {
-                                                        Canvas(modifier = Modifier.size(24.dp)) {
-                                                            val c = size.width / 2f
-                                                            drawLine(Color.Black, Offset(0f, c), Offset(size.width, c), 2.dp.toPx())
-                                                            drawLine(Color.Black, Offset(c, 4.dp.toPx()), Offset(c, size.height - 4.dp.toPx()), 2.dp.toPx())
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Windows Phone Live Tile Move / Resize Overlay
-                                    if (isEditingTiles && globalIdx >= 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color.Black.copy(alpha = 0.72f))
-                                                .border(1.5.dp, limeAccent)
-                                                .padding(4.dp)
-                                        ) {
-                                            Text(
-                                                text = tile.type.name,
-                                                color = limeAccent,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier.align(Alignment.TopStart)
-                                            )
-                                            Row(
-                                                modifier = Modifier.align(Alignment.BottomCenter),
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                if (globalIdx > 0) {
-                                                    TileEditChip("◀") {
-                                                        val tmp = tiles[globalIdx]
-                                                        tiles[globalIdx] = tiles[globalIdx - 1]
-                                                        tiles[globalIdx - 1] = tmp
-                                                    }
-                                                }
-                                                TileEditChip(if (tile.span == 1) "2×" else "1×") {
-                                                    val nextSpan = if (tile.span == 1) 2 else 1
-                                                    tiles[globalIdx] = tile.copy(span = nextSpan)
-                                                }
-                                                if (globalIdx < tiles.lastIndex) {
-                                                    TileEditChip("▶") {
-                                                        val tmp = tiles[globalIdx]
-                                                        tiles[globalIdx] = tiles[globalIdx + 1]
-                                                        tiles[globalIdx + 1] = tmp
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (colIdx < rowTiles.lastIndex) {
-                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(gridBorderColor))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (isExporting) {
-        LaunchedEffect(Unit) {
-            val success = exportStitchedWithFilters(context, recordedClips.toList())
-            if (success && clearAfterExport) {
-                recordedClips.forEach { it.file.delete() }
-                recordedClips.clear()
-            }
-            isExporting = false
+        val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, vc, stillCapture)
+        camera = cam
+        val minZoom = cam.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
+        val maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 4f
+        val requestedZoom = if (currentLens.physicalCameraId != null) 1f else currentLens.zoomRatio
+        cam.cameraControl.setZoomRatio(requestedZoom.coerceIn(minZoom, maxZoom))
+        if (resumeAfterLensSwitch) startClipRecording(vc)
+        } catch (e: Exception) {
+            camera = null
+            videoCapture = null
+            imageCapture = null
+            if (resumeAfterLensSwitch) resumeAfterLensSwitch = false
             Toast.makeText(
                 context,
-                if (success) "Saved to Movies/IzzyCam!" else "Export failed",
-                Toast.LENGTH_SHORT
+                "Camera startup failed: ${e.cause?.message ?: e.message ?: "unsupported camera"}",
+                Toast.LENGTH_LONG
             ).show()
         }
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.82f))
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF141414))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 32.dp, vertical = 24.dp)
-            ) {
-                CircularProgressIndicator(color = Color(0xFFCCFF00), strokeWidth = 3.dp)
-                Spacer(modifier = Modifier.height(14.dp))
-                Text("STITCHING & GRADING...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
-}
 
-fun buildTileRows(tiles: List<TileConfig>, maxCols: Int = 4): List<List<TileConfig>> {
-    val rows = mutableListOf<List<TileConfig>>()
-    var currentRow = mutableListOf<TileConfig>()
-    var currentSpan = 0
-    for (tile in tiles) {
-        val span = tile.span.coerceIn(1, maxCols)
-        if (currentSpan + span > maxCols) {
-            rows.add(currentRow)
-            currentRow = mutableListOf(tile)
-            currentSpan = span
+    LaunchedEffect(camera, flashEnabled, isPhotoMode) {
+        val cam = camera ?: return@LaunchedEffect
+        if (!cam.cameraInfo.hasFlashUnit()) {
+            if (flashEnabled) flashEnabled = false
+            return@LaunchedEffect
+        }
+        if (isPhotoMode) {
+            cam.cameraControl.enableTorch(false)
+            imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         } else {
-            currentRow.add(tile)
-            currentSpan += span
+            imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+            cam.cameraControl.enableTorch(flashEnabled)
         }
     }
-    if (currentRow.isNotEmpty()) rows.add(currentRow)
-    return rows
-}
 
-@Composable
-fun TileEditChip(text: String, onClick: () -> Unit) {
+    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode) {
+        val cam = camera ?: return@LaunchedEffect
+        val info = Camera2CameraInfo.from(cam.cameraInfo)
+        val control = Camera2CameraControl.from(cam.cameraControl)
+        val lensCharacteristics = activeLensCharacteristics(context, cam, currentLens)
+
+        val isoRange = lensCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?: Range(100, 3200)
+        val expRange = lensCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?: Range(1_000_000L, 100_000_000L)
+        val maxFrameDuration = lensCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)
+            ?: 30_000_000_000L
+        val capabilities = lensCharacteristics?.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+        val manualSensor = capabilities?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) ?: false
+        val minFocus = lensCharacteristics?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            ?: 0f
+        val availableFpsRanges = lensCharacteristics?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+
+        val builder = CaptureRequestOptions.Builder()
+
+        // Request the selected FPS instead of clamping every choice to 24 FPS.
+        // Camera2 only accepts ranges advertised by this specific camera. For
+        // rates outside those ranges, use the closest native range; sub-24 FPS
+        // is additionally applied during final export via FrameDropEffect.
+        val desiredFps = currentFps
+        val bestRange = availableFpsRanges?.minByOrNull { range ->
+            val distance = when {
+                desiredFps in range.lower..range.upper -> 0
+                desiredFps < range.lower -> range.lower - desiredFps
+                else -> desiredFps - range.upper
+            }
+            distance * 1000 + (range.upper - range.lower)
+        } ?: Range(24, 30)
+        builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, bestRange)
+
+        val hasManualExposure = (speedNorm != null || isoNorm != null) && manualSensor
+        if (hasManualExposure) {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            val isoVal = isoNorm?.let {
+                (isoRange.lower + it * (isoRange.upper - isoRange.lower)).roundToInt()
+            } ?: 400
+            val minNs = expRange.lower.coerceAtLeast(1L)
+            val frameIntervalNs = 1_000_000_000L / currentFps.coerceAtLeast(1)
+            val photoMaxNs = minOf(expRange.upper, maxFrameDuration, 30_000_000_000L)
+            // At 5 fps this allows up to 200 ms (1/5s), if this physical
+            // sensor supports manual exposure and can sustain that frame interval.
+            val videoMaxNs = minOf(
+                expRange.upper,
+                maxFrameDuration,
+                if (manualSensor) frameIntervalNs else 66_666_666L
+            )
+            val maxNs = if (isPhotoMode) photoMaxNs else videoMaxNs
+            val expVal = speedNorm?.let { norm ->
+                val minLog = kotlin.math.ln(minNs.toDouble())
+                val maxLog = kotlin.math.ln(maxNs.coerceAtLeast(minNs).toDouble())
+                kotlin.math.exp(minLog + norm * (maxLog - minLog)).toLong()
+            } ?: 16_666_666L
+            val appliedExposureNs = expVal.coerceAtMost(maxNs)
+            val requestedFrameDurationNs = (if (isPhotoMode) {
+                maxOf(appliedExposureNs + 1_000_000L, frameIntervalNs)
+            } else {
+                maxOf(appliedExposureNs, frameIntervalNs)
+            }).coerceAtMost(maxFrameDuration)
+            builder.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoVal)
+            builder.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, appliedExposureNs)
+            builder.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, requestedFrameDurationNs)
+        } else {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            val evRange = cam.cameraInfo.exposureState.exposureCompensationRange
+            if (evRange.upper > evRange.lower) {
+                val evIdx = (evRange.lower + evNorm * (evRange.upper - evRange.lower)).roundToInt()
+                cam.cameraControl.setExposureCompensationIndex(evIdx)
+            }
+        }
+
+        if (focusNorm != null && minFocus > 0f) {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            builder.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, focusNorm!! * minFocus)
+        } else {
+            builder.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AF_MODE,
+                if (isPhotoMode) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+            )
+        }
+
+        control.setCaptureRequestOptions(builder.build())
+    }
+
+    val activeDialValue = when (activeDialTarget) {
+        DialTarget.SHUTTER -> speedNorm ?: 0.35f
+        DialTarget.EV -> evNorm
+        DialTarget.ISO -> isoNorm ?: 0.25f
+        DialTarget.FOCUS -> focusNorm ?: 0.5f
+        DialTarget.CLIP -> clipDurIdx.toFloat() / (clipDurations.size - 1).coerceAtLeast(1)
+    }
+
+    val speedButtonValue = speedNorm?.let { norm ->
+        val activeRange = supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)
+        val minNs = activeRange?.lower?.coerceAtLeast(1L) ?: 1_000_000L
+        val maxNs = activeRange?.upper ?: 66_666_666L
+        val exposureNs = kotlin.math.exp(kotlin.math.ln(minNs.toDouble()) + norm * (kotlin.math.ln(maxNs.coerceAtLeast(minNs).toDouble()) - kotlin.math.ln(minNs.toDouble()))).toLong()
+        formatShutterTime(exposureNs)
+    } ?: "AUTO"
+    val evButtonValue = formatEvFraction(evNorm)
+    val isoButtonValue = isoNorm?.let { "${(100 + it * 3100).roundToInt()}" } ?: "AUTO"
+    val focusButtonValue = focusNorm?.let { "${(it * 100).roundToInt()}%" } ?: "AF"
+    val clipButtonValue = if (currentClipSec == 0) "FREE" else "${currentClipSec}S"
+
     Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .background(Color(0xFFCCFF00), RoundedCornerShape(4.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 3.dp)
-    ) {
-        Text(text = text, color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-    }
-}
-
-@Composable
-fun ProGridCell(
-    label: String,
-    value: String,
-    isActive: Boolean,
-    modifier: Modifier = Modifier,
-    subLabel: String? = null,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (isActive) Color(0xFF161618) else Color.Black)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            color = if (isActive) Color(0xFFCCFF00) else Color.White.copy(alpha = 0.45f),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp
-        )
-
-        Column {
-            Text(
-                text = value,
-                color = if (isActive) Color.White else Color.White.copy(alpha = 0.45f),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            if (subLabel != null) {
-                Text(
-                    text = subLabel,
-                    color = Color(0xFFCCFF00).copy(alpha = 0.8f),
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ProgrammableCellDial(
-    paramKey: DialParam,
-    paramLabel: String,
-    normalizedValue: Float,
-    readout: String,
-    accentColor: Color,
-    enabled: Boolean,
-    onValueChange: (Float) -> Unit
-) {
-    var currentNorm by remember(paramKey) { mutableFloatStateOf(normalizedValue) }
-    LaunchedEffect(normalizedValue) {
-        currentNorm = normalizedValue
-    }
-
-    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0A))
-            .pointerInput(paramKey, enabled) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures { change, dragAmount ->
-                    change.consume()
-                    val delta = -dragAmount / (size.width * 1.1f)
-                    currentNorm = (currentNorm + delta).coerceIn(0f, 1f)
-                    onValueChange(currentNorm)
-                }
-            }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .background(BgBlack)
+            .systemBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = paramLabel,
-                color = accentColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(end = 6.dp)
-            )
-
-            Canvas(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. CLEAN FULL-TOP VIEWFINDER PREVIEW (SWIPE LEFT FOR GALLERY/EDITOR)
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(18.dp)
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .pointerInput(isRecording) {
+                        // Observe at Initial pass so the AndroidView camera preview
+                        // cannot consume the horizontal swipe before the parent sees it.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            var totalX = 0f
+                            var totalY = 0f
+                            var openedGallery = false
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: break
+                                totalX += change.position.x - change.previousPosition.x
+                                totalY += change.position.y - change.previousPosition.y
+                                if (!openedGallery && !isRecording &&
+                                    totalX < -72.dp.toPx() &&
+                                    kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                                ) {
+                                    openedGallery = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showVueEditor = true
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                    .pointerInput(isRecording) {
+                        var dy = 0f
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dy < -50f && !isRecording) {
+                                    if (isSettingsExpanded) showSettingsPage = true else isSettingsExpanded = true
+                                } else if (dy > 50f) {
+                                    isSettingsExpanded = false
+                                }
+                                dy = 0f
+                            }
+                        ) { _, dragAmount -> dy += dragAmount }
+                    }
             ) {
-                val centerX = size.width / 2f
-                val tickSpacing = 10.dp.toPx()
-                val totalTicks = 24
-                val offsetPx = (currentNorm - 0.5f) * (totalTicks * tickSpacing * 0.65f)
-
-                for (i in -totalTicks..totalTicks) {
-                    val x = centerX + (i * tickSpacing) - offsetPx
-                    if (x < 4.dp.toPx() || x > size.width - 4.dp.toPx()) continue
-
-                    val isMajor = i % 4 == 0
-                    val tickH = if (isMajor) 10.dp.toPx() else 4.dp.toPx()
-                    val alpha = (1f - (abs(x - centerX) / (size.width / 2f))).coerceIn(0.2f, 1f)
-
-                    drawLine(
-                        color = Color.White.copy(alpha = alpha * 0.7f),
-                        start = Offset(x, (size.height - tickH) / 2f),
-                        end = Offset(x, (size.height + tickH) / 2f),
-                        strokeWidth = if (isMajor) 1.8.dp.toPx() else 1.dp.toPx()
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        if (previewLutEffect != null) {
+                            renderEffect = previewLutEffect
+                        }
+                    }
+                )
+                if (activeFilter.overlay != Color.Transparent) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(activeFilter.overlay)
                     )
                 }
 
-                drawLine(
-                    color = accentColor,
-                    start = Offset(centerX, 0f),
-                    end = Offset(centerX, size.height),
-                    strokeWidth = 2.dp.toPx()
-                )
-            }
-        }
 
-        Text(
-            text = readout,
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
+                if (recordedClips.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .clickable(enabled = !isRecording) { showVueEditor = true }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "DRAFTS (${recordedClips.size}) →",
+                            color = NeonLime,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
-@Composable
-fun GalleryTimelineEditorScreen(
-    clips: MutableList<RecordedClip>,
-    isExporting: Boolean,
-    onBack: () -> Unit,
-    onExport: () -> Unit
-) {
-    var selectedIdx by remember { mutableIntStateOf(0) }
-    val safeIdx = if (clips.isEmpty()) -1 else selectedIdx.coerceIn(0, clips.lastIndex)
-    val limeAccent = Color(0xFFCCFF00)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(Color(0xFF1A1A1D), RoundedCornerShape(6.dp))
-                    .clickable { onBack() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text("← CAMERA", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
-            Text(
-                text = "TIMELINE (${clips.size} CLIPS)",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold
+            // 2. DIRECT-TRACKING RULER SLIDER
+            DirectRulerSlider(
+                activeLabel = activeDialTarget.label,
+                minLabel = when (activeDialTarget) {
+                    DialTarget.SHUTTER -> supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)?.lower?.let { formatShutterTime(it) } ?: "AUTO"
+                    DialTarget.EV -> "-2.0"
+                    DialTarget.ISO -> "100"
+                    DialTarget.FOCUS -> "FAR"
+                    DialTarget.CLIP -> "1S"
+                },
+                maxLabel = when (activeDialTarget) {
+                    DialTarget.SHUTTER -> supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)?.upper?.let { formatShutterTime(it) } ?: "AUTO"
+                    DialTarget.EV -> "+2.0"
+                    DialTarget.ISO -> "3200"
+                    DialTarget.FOCUS -> "NEAR"
+                    DialTarget.CLIP -> "FREE"
+                },
+                value = activeDialValue,
+                onValueChange = { next ->
+                    when (activeDialTarget) {
+                        DialTarget.SHUTTER -> speedNorm = next
+                        DialTarget.EV -> {
+                            if (speedNorm != null || isoNorm != null) {
+                                speedNorm = null
+                                isoNorm = null
+                            }
+                            evNorm = next
+                        }
+                        DialTarget.ISO -> isoNorm = next
+                        DialTarget.FOCUS -> focusNorm = next
+                        DialTarget.CLIP -> {
+                            clipDurIdx = (next * (clipDurations.size - 1)).roundToInt()
+                                .coerceIn(0, clipDurations.lastIndex)
+                        }
+                    }
+                },
+                onDoubleTap = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    when (activeDialTarget) {
+                        DialTarget.SHUTTER -> speedNorm = null
+                        DialTarget.EV -> evNorm = 0.5f
+                        DialTarget.ISO -> isoNorm = null
+                        DialTarget.FOCUS -> focusNorm = null
+                        DialTarget.CLIP -> clipDurIdx = 2
+                    }
+                }
             )
 
-            Box(
-                modifier = Modifier
-                    .background(if (clips.isNotEmpty()) limeAccent else Color(0xFF222225), RoundedCornerShape(6.dp))
-                    .clickable(enabled = clips.isNotEmpty() && !isExporting) { onExport() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    text = "EXPORT",
-                    color = if (clips.isNotEmpty()) Color.Black else Color.White.copy(alpha = 0.4f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-        }
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(Color(0xFF0A0A0C))
-        ) {
-            if (safeIdx in clips.indices) {
-                val activeClip = clips[safeIdx]
-                key(activeClip.file.absolutePath, safeIdx) {
-                    AndroidView(
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                setVideoURI(Uri.fromFile(activeClip.file))
-                                setOnPreparedListener { mp ->
-                                    mp.isLooping = true
-                                    start()
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "CLIP #${safeIdx + 1} • ${String.format("%.1fs", activeClip.durationMs / 1000.0)} • ${activeClip.filter.label}",
-                        color = limeAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            } else {
-                Text(
-                    text = "No clips recorded yet.\nGo back to Camera to shoot clips.",
-                    color = Color.White.copy(alpha = 0.5f),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-
-        if (safeIdx in clips.indices) {
-            val activeClip = clips[safeIdx]
+            // 3. CLEAN 3-ROW BUTTON GRID (NO EXTRA BOTTOM ROW)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF111113))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .background(GridLine),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
+                // ROW 1: SPEED | EV | ISO | FOCUS
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    EditorActionButton(
-                        label = "◀ MOVE LEFT",
-                        enabled = safeIdx > 0,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        val tmp = clips[safeIdx]
-                        clips[safeIdx] = clips[safeIdx - 1]
-                        clips[safeIdx - 1] = tmp
-                        selectedIdx = safeIdx - 1
-                    }
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "SPEED",
+                        onDoubleClick = { speedNorm = null },
+                        mainValue = speedButtonValue,
+                        isSelected = activeDialTarget == DialTarget.SHUTTER,
+                        isDimmed = speedNorm == null && activeDialTarget != DialTarget.SHUTTER,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.SHUTTER
+                            if (speedNorm == null) speedNorm = 0.35f
+                        }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "EV",
+                        onDoubleClick = { evNorm = 0.5f; speedNorm = null; isoNorm = null },
+                        mainValue = evButtonValue,
+                        isSelected = activeDialTarget == DialTarget.EV,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.EV
+                        }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "ISO",
+                        onDoubleClick = { isoNorm = null },
+                        mainValue = isoButtonValue,
+                        isSelected = activeDialTarget == DialTarget.ISO,
+                        isDimmed = isoNorm == null && activeDialTarget != DialTarget.ISO,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.ISO
+                            if (isoNorm == null) isoNorm = 0.25f
+                        }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FOCUS",
+                        onDoubleClick = { focusNorm = null },
+                        mainValue = focusButtonValue,
+                        isSelected = activeDialTarget == DialTarget.FOCUS,
+                        isDimmed = focusNorm == null && activeDialTarget != DialTarget.FOCUS,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.FOCUS
+                            if (focusNorm == null) focusNorm = 0.5f
+                        }
+                    )
+                }
 
-                    EditorActionButton(
-                        label = "MOVE RIGHT ▶",
-                        enabled = safeIdx < clips.lastIndex,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        val tmp = clips[safeIdx]
-                        clips[safeIdx] = clips[safeIdx + 1]
-                        clips[safeIdx + 1] = tmp
-                        selectedIdx = safeIdx + 1
-                    }
+                // ROW 2: LENS | FILTER | WIDE SHUTTER BUTTON (covers 2 tiles)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(82.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "LENS",
+                        mainValue = currentLens.mmLabel,
+                        isSelected = false,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (isRecording) {
+                                resumeAfterLensSwitch = true
+                                stopClipRecording()
+                            }
+                            lensIdx = (lensIdx + 1) % lensOptions.size
+                        }
+                    )
+
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FILTER",
+                        mainValue = activeFilter.label,
+                        isSelected = activeFilter != FilmFilter.NATURAL,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val next = (activeFilter.ordinal + 1) % FilmFilter.entries.size
+                            activeFilter = FilmFilter.entries[next]
+                        }
+                    )
 
                     Box(
-                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFFF3B30).copy(alpha = 0.2f))
-                            .border(1.dp, Color(0xFFFF3B30), RoundedCornerShape(8.dp))
-                            .clickable {
-                                val removed = clips.removeAt(safeIdx)
-                                removed.file.delete()
-                                selectedIdx = (safeIdx - 1).coerceAtLeast(0)
+                            .weight(2f)
+                            .fillMaxHeight()
+                            .background(CellSurface)
+                            .pointerInput(isPhotoMode, isRecording) {
+                                var dragX = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { _, amount -> dragX += amount },
+                                    onDragEnd = {
+                                        if (!isRecording && kotlin.math.abs(dragX) > 48f) {
+                                            isPhotoMode = dragX > 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        dragX = 0f
+                                    }
+                                )
                             }
-                            .padding(vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("DELETE", color = Color(0xFFFF453A), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(VideoFilter.entries) { _, f ->
-                        val isMatch = activeClip.filter == f
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isMatch) limeAccent else Color(0xFF1C1C1F))
-                                .clickable {
-                                    clips[safeIdx] = activeClip.copy(filter = f)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = f.label,
-                                color = if (isMatch) Color.Black else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(clips) { idx, clip ->
-                        val isSelected = idx == safeIdx
-                        Column(
-                            modifier = Modifier
-                                .width(84.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSelected) Color(0xFF222226) else Color(0xFF18181B))
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) limeAccent else Color.White.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(8.dp)
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isRecording -> RecRed
+                                        isPhotoMode -> Color(0xFF35B7A5)
+                                        else -> NeonLime
+                                    }
                                 )
-                                .clickable { selectedIdx = idx }
-                                .padding(8.dp)
+                                .clickable(enabled = !isExporting && !isCapturingPhoto) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (isPhotoMode) {
+                                        captureStillPhoto()
+                                    } else if (isRecording) {
+                                        resumeAfterLensSwitch = false
+                                        stopClipRecording()
+                                    } else {
+                                        startClipRecording(videoCapture)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "#${idx + 1}",
-                                color = if (isSelected) limeAccent else Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = String.format("%.1fs", clip.durationMs / 1000.0),
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontSize = 11.sp
-                            )
-                            Text(
-                                text = clip.filter.label,
-                                color = Color.White.copy(alpha = 0.5f),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            if (isRecording && currentClipSec > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(clipProgress.coerceIn(0.05f, 1f))
+                                        .align(Alignment.CenterStart)
+                                        .background(Color.Black.copy(alpha = 0.25f))
+                                )
+                            }
+                            if (isRecording) {
+                                Box(modifier = Modifier.size(18.dp).background(Color.White, RoundedCornerShape(3.dp)))
+                            } else if (isPhotoMode) {
+                                Box(modifier = Modifier.size(25.dp).clip(CircleShape).background(Color.White))
+                            } else {
+                                Canvas(modifier = Modifier.size(24.dp)) {
+                                    val c = Color.Black
+                                    val sw = 1.8.dp.toPx()
+                                    drawLine(c, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), sw)
+                                    drawLine(c, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), sw)
+                                }
+                            }
                         }
                     }
                 }
             }
+
+            // ROW 3: RESOLUTION | FRAME RATE | CLIP LENGTH | FLASH
+            AnimatedVisibility(
+                visible = isSettingsExpanded && !isRecording,
+                enter = expandVertically(expandFrom = Alignment.Bottom),
+                exit = shrinkVertically(shrinkTowards = Alignment.Bottom)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .background(GridLine)
+                        .padding(top = 1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "RESOLUTION",
+                        mainValue = if (is1080p) "1080P" else "720P",
+                        isSelected = false,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); is1080p = !is1080p }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FRAME RATE",
+                        mainValue = "${currentFps} FPS",
+                        isSelected = false,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); fpsIdx = (fpsIdx + 1) % fpsOptions.size }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "CLIP LENGTH",
+                        mainValue = clipButtonValue,
+                        isSelected = activeDialTarget == DialTarget.CLIP,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); activeDialTarget = DialTarget.CLIP }
+                    )
+                    val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FLASH",
+                        mainValue = if (!hasFlash) "N/A" else if (flashEnabled) "ON" else "OFF",
+                        isSelected = flashEnabled && hasFlash,
+                        isDimmed = !hasFlash,
+                        rotateText = isLandscapeShooting,
+                        onClick = { if (hasFlash) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); flashEnabled = !flashEnabled } }
+                    )
+                }
+            }
+        }
+
+        if (showSettingsPage) {
+            CameraSettingsPage(
+                is1080p = is1080p,
+                onResolution = { is1080p = it },
+                currentFps = currentFps,
+                fpsOptions = fpsOptions,
+                onFps = { fpsIdx = fpsOptions.indexOf(it).coerceAtLeast(0) },
+                currentClipSec = currentClipSec,
+                clipDurations = clipDurations,
+                onClipDuration = { clipDurIdx = clipDurations.indexOf(it).coerceAtLeast(0) },
+                isPhotoMode = isPhotoMode,
+                onPhotoMode = { isPhotoMode = it },
+                orientationLock = orientationLock,
+                onOrientationLock = { selected ->
+                    orientationLock = selected
+                    val activity = context as? ComponentActivity
+                    activity?.requestedOrientation = when (selected) {
+                        "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                },
+                onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
+                onOpenEditor = { showSettingsPage = false; showVueEditor = true },
+                onClose = { showSettingsPage = false; isSettingsExpanded = true }
+            )
+        }
+
+        if (showVueEditor) {
+            VueVlogEditorScreen(
+                clips = recordedClips,
+                isExporting = isExporting,
+                onReorder = { fromIdx, toIdx ->
+                    if (fromIdx in recordedClips.indices && toIdx in recordedClips.indices && fromIdx != toIdx) {
+                        val item = recordedClips.removeAt(fromIdx)
+                        recordedClips.add(toIdx, item)
+                        saveDraftsManifest(context, recordedClips)
+                    }
+                },
+                onDeleteClip = { idx ->
+                    val removed = recordedClips.removeAt(idx)
+                    removed.file.delete()
+                    saveDraftsManifest(context, recordedClips)
+                },
+                onClose = { if (!isExporting) showVueEditor = false },
+                onExport = {
+                    isExporting = true
+                    exportStitchedClips(
+                        context = context,
+                        clips = recordedClips.toList(),
+                        onComplete = { success, msg ->
+                            isExporting = false
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            if (success) {
+                                showVueEditor = false
+                            }
+                        }
+                    )
+                }
+            )
         }
     }
 }
 
 @Composable
-fun EditorActionButton(
-    label: String,
-    enabled: Boolean,
+fun VwfndrGridCell(
     modifier: Modifier = Modifier,
+    topLabel: String,
+    mainValue: String,
+    isSelected: Boolean,
+    isDimmed: Boolean,
+    rotateText: Boolean = false,
+    onDoubleClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Box(
-        contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) Color(0xFF1F1F23) else Color(0xFF141416))
-            .border(1.dp, Color.White.copy(alpha = if (enabled) 0.2f else 0.06f), RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled) { onClick() }
-            .padding(vertical = 10.dp)
+            .fillMaxHeight()
+            .background(if (isSelected) CellSelected else CellSurface)
+            .pointerInput(onClick, onDoubleClick) {
+                detectTapGestures(
+                    onTap = { onClick() },
+                    onDoubleTap = { onDoubleClick?.invoke() }
+                )
+            }
+            .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
-        Text(
-            text = label,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.3f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
-        )
+        if (rotateText) {
+            Column(
+                modifier = Modifier.align(Alignment.Center).graphicsLayer { rotationZ = 90f },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = topLabel,
+                    color = if (isSelected) NeonLime else TextBright,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = mainValue,
+                    color = if (isDimmed) TextDim else TextBright,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        } else {
+            Text(
+                text = topLabel,
+                color = if (isSelected) NeonLime else TextBright,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+            Text(
+                text = mainValue,
+                color = if (isDimmed) TextDim else TextBright,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
     }
 }
 
 @Composable
-fun SettingsScreen(
-    showRuleOfThirds: Boolean,
-    onToggleGrid: (Boolean) -> Unit,
-    useFhdQuality: Boolean,
-    onToggleFhd: (Boolean) -> Unit,
-    recordAudioEnabled: Boolean,
-    onToggleAudio: (Boolean) -> Unit,
-    clearAfterExport: Boolean,
-    onToggleClearAfter: (Boolean) -> Unit,
-    clipCount: Int,
-    onClearAllClips: () -> Unit,
-    onBack: () -> Unit
+fun CameraSettingsPage(
+    is1080p: Boolean,
+    onResolution: (Boolean) -> Unit,
+    currentFps: Int,
+    fpsOptions: List<Int>,
+    onFps: (Int) -> Unit,
+    currentClipSec: Int,
+    clipDurations: List<Int>,
+    onClipDuration: (Int) -> Unit,
+    isPhotoMode: Boolean,
+    onPhotoMode: (Boolean) -> Unit,
+    orientationLock: String,
+    onOrientationLock: (String) -> Unit,
+    onResetExposure: () -> Unit,
+    onOpenEditor: () -> Unit,
+    onClose: () -> Unit
 ) {
-    val limeAccent = Color(0xFFCCFF00)
+    Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("SETTINGS", color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("DONE  ✕", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
+            }
+            Text("CAPTURE MODE", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false, true).forEach { photo ->
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (isPhotoMode == photo) CellSelected else CellSurface).border(1.dp, if (isPhotoMode == photo) NeonLime else GridLine, RoundedCornerShape(8.dp)).clickable { onPhotoMode(photo) }.padding(16.dp), contentAlignment = Alignment.Center) {
+                        Text(if (photo) "PHOTO" else "VIDEO", color = if (isPhotoMode == photo) NeonLime else TextBright, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Text("ORIENTATION LOCK", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("AUTO", "PORTRAIT", "LANDSCAPE").forEach { option ->
+                    Box(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (orientationLock == option) CellSelected else CellSurface)
+                            .border(1.dp, if (orientationLock == option) NeonLime else GridLine, RoundedCornerShape(8.dp))
+                            .clickable { onOrientationLock(option) }
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(option, color = if (orientationLock == option) NeonLime else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            SettingsChoiceRow("RESOLUTION", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }
+            SettingsChoiceRow("FRAME RATE", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
+            Text("The selected FPS is a capture target; CameraX and the selected lens may use the nearest supported range. Below 24 FPS is finalized during export. 48/60/120 FPS require matching camera hardware support.", color = TextDim, fontSize = 10.sp)
+            SettingsChoiceRow("DEFAULT CLIP LENGTH", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
+            Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
+            SettingsChoiceRow("DRAFT GALLERY", "OPEN EDITOR", "REVIEW AND EXPORT CLIPS", onOpenEditor)
+            Spacer(Modifier.weight(1f))
+            Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+fun SettingsChoiceRow(title: String, value: String, hint: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface).clickable { onClick() }.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(hint, color = TextDim, fontSize = 9.sp)
+        }
+        Text(value, color = NeonLime, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun DirectRulerSlider(
+    activeLabel: String,
+    minLabel: String,
+    maxLabel: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onDoubleTap: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    var lastDetent by remember { mutableIntStateOf((value * 24).roundToInt()) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .background(Color(0xFF070708))
+            .border(0.5.dp, GridLine)
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { onDoubleTap() })
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val padPx = 20.dp.toPx()
+                    val usableW = (size.width - padPx * 2f).coerceAtLeast(1f)
+
+                    fun updateFromX(x: Float) {
+                        val norm = ((x - padPx) / usableW).coerceIn(0f, 1f)
+                        val detent = (norm * 24).roundToInt()
+                        if (detent != lastDetent) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lastDetent = detent
+                        }
+                        currentOnValueChange(norm)
+                    }
+
+                    down.consume()
+                    updateFromX(down.position.x)
+
+                    var pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId }
+                            ?: event.changes.firstOrNull()
+                            ?: break
+                        if (!change.pressed) break
+                        pointerId = change.id
+                        change.consume()
+                        updateFromX(change.position.x)
+                    }
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val padPx = 20.dp.toPx()
+            val trackStart = padPx
+            val trackEnd = size.width - padPx
+            val trackW = (trackEnd - trackStart).coerceAtLeast(1f)
+            val thumbX = trackStart + value.coerceIn(0f, 1f) * trackW
+            val centerY = size.height * 0.62f
+
+            val totalTicks = 24
+            for (i in 0..totalTicks) {
+                val tx = trackStart + (i.toFloat() / totalTicks) * trackW
+                val isMajor = i % 6 == 0
+                val isMid = i % 3 == 0
+                val tickH = when {
+                    isMajor -> 12.dp.toPx()
+                    isMid -> 9.dp.toPx()
+                    else -> 6.dp.toPx()
+                }
+                val passed = tx <= thumbX
+                drawLine(
+                    color = if (passed) NeonLime.copy(alpha = 0.75f) else Color(0xFF4A4A52),
+                    start = Offset(tx, centerY - tickH / 2f),
+                    end = Offset(tx, centerY + tickH / 2f),
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx()
+                )
+            }
+
+            drawLine(
+                color = NeonLime,
+                start = Offset(trackStart, centerY),
+                end = Offset(thumbX, centerY),
+                strokeWidth = 1.6.dp.toPx()
+            )
+
+            val thumbW = 10.dp.toPx()
+            val thumbH = 20.dp.toPx()
+            drawRoundRect(
+                color = NeonLime,
+                topLeft = Offset(thumbX - thumbW / 2f, centerY - thumbH / 2f),
+                size = androidx.compose.ui.geometry.Size(thumbW, thumbH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
+            drawLine(
+                color = Color.Black,
+                start = Offset(thumbX, centerY - 7.dp.toPx()),
+                end = Offset(thumbX, centerY + 7.dp.toPx()),
+                strokeWidth = 1.8.dp.toPx()
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = minLabel, color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(text = activeLabel, color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(text = maxLabel, color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun VueVlogEditorScreen(
+    clips: List<RecordedClip>,
+    isExporting: Boolean,
+    onReorder: (Int, Int) -> Unit,
+    onDeleteClip: (Int) -> Unit,
+    onClose: () -> Unit,
+    onExport: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val itemWidthPx = with(density) { 112.dp.toPx() }
+    var draggedIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(BgBlack)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(Color(0xFF1A1A1D), RoundedCornerShape(6.dp))
-                    .clickable { onBack() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text("← BACK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Text("IZZY CAM SETTINGS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-            Spacer(modifier = Modifier.width(60.dp))
-        }
-
-        SettingToggleRow(
-            title = "Rule-of-Thirds Grid",
-            subtitle = "Show framing guide lines on viewfinder",
-            checked = showRuleOfThirds,
-            accentColor = limeAccent,
-            onCheckedChange = onToggleGrid
-        )
-
-        SettingToggleRow(
-            title = "1080p Full HD Recording",
-            subtitle = "Use FHD on back camera (HD if disabled)",
-            checked = useFhdQuality,
-            accentColor = limeAccent,
-            onCheckedChange = onToggleFhd
-        )
-
-        SettingToggleRow(
-            title = "Record Microphone Audio",
-            subtitle = "Capture ambient sound with each clip",
-            checked = recordAudioEnabled,
-            accentColor = limeAccent,
-            onCheckedChange = onToggleAudio
-        )
-
-        SettingToggleRow(
-            title = "Clear Drafts After Save",
-            subtitle = "Delete timeline clips after exporting to Movies",
-            checked = clearAfterExport,
-            accentColor = limeAccent,
-            onCheckedChange = onToggleClearAfter
-        )
-
-        Box(
-            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFFF3B30).copy(alpha = 0.18f))
-                .border(1.dp, Color(0xFFFF3B30), RoundedCornerShape(10.dp))
-                .clickable(enabled = clipCount > 0) { onClearAllClips() }
-                .padding(vertical = 14.dp)
+                .height(58.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "DELETE ALL DRAFT CLIPS ($clipCount)",
-                color = if (clipCount > 0) Color(0xFFFF453A) else Color.White.copy(alpha = 0.35f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold
+                text = "← CAM",
+                color = TextBright,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .clickable(enabled = !isExporting) { onClose() }
+                    .padding(vertical = 10.dp)
             )
+            Text(
+                text = "${clips.size} CLIPS",
+                color = TextDim,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (clips.isNotEmpty() && !isExporting) NeonLime else CellSurface)
+                    .clickable(enabled = clips.isNotEmpty() && !isExporting) { onExport() }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = if (isExporting) "EXPORTING..." else "EXPORT",
+                    color = if (clips.isNotEmpty() && !isExporting) Color.Black else TextDim,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(CellSurface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (clips.isEmpty()) {
+                Text(
+                    text = "NO CLIPS YET",
+                    color = TextDim,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    itemsIndexed(clips, key = { _, clip -> clip.id }) { idx, clip ->
+                        val isBeingDragged = draggedIndex == idx
+                        Box(
+                            modifier = Modifier
+                                .width(104.dp)
+                                .height(156.dp)
+                                .offset(
+                                    x = if (isBeingDragged) with(density) { dragOffsetX.toDp() } else 0.dp
+                                )
+                                .clip(RoundedCornerShape(7.dp))
+                                .border(
+                                    width = if (isBeingDragged) 2.dp else 1.dp,
+                                    color = if (isBeingDragged) NeonLime else GridLine,
+                                    shape = RoundedCornerShape(7.dp)
+                                )
+                                .background(BgBlack)
+                                .pointerInput(clips.size) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            draggedIndex = idx
+                                            dragOffsetX = 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetX += dragAmount.x
+                                            val current = draggedIndex ?: return@detectDragGestures
+                                            if (dragOffsetX > itemWidthPx * 0.55f && current < clips.lastIndex) {
+                                                onReorder(current, current + 1)
+                                                draggedIndex = current + 1
+                                                dragOffsetX = 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else if (dragOffsetX < -itemWidthPx * 0.55f && current > 0) {
+                                                onReorder(current, current - 1)
+                                                draggedIndex = current - 1
+                                                dragOffsetX = 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            draggedIndex = null
+                                            dragOffsetX = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggedIndex = null
+                                            dragOffsetX = 0f
+                                        }
+                                    )
+                                }
+                        ) {
+                            if (clip.thumbnail != null) {
+                                Image(
+                                    bitmap = clip.thumbnail.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .background(if (isBeingDragged) NeonLime else Color.Black.copy(alpha = 0.78f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    color = if (isBeingDragged) Color.Black else TextBright,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(25.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.82f))
+                                    .clickable(enabled = !isExporting) {
+                                        onDeleteClip(idx)
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("×", color = RecRed, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                text = String.format(Locale.US, "%.1fs", clip.durationSec),
+                                color = TextBright,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .background(Color.Black.copy(alpha = 0.78f))
+                                    .padding(horizontal = 5.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-@Composable
-fun SettingToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    accentColor: Color,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF141416))
-            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(subtitle, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
+fun formatEvFraction(evNorm: Float): String {
+    val fifths = ((evNorm - 0.5f) * 10f).roundToInt()
+    return when {
+        fifths == 0 -> "0"
+        fifths > 0 -> "+$fifths/5"
+        else -> "$fifths/5"
+    }
+}
+
+fun extractClipMetadata(file: File): Pair<Float, Bitmap?> {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(file.absolutePath)
+        val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        val thumb = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        Pair((durMs / 1000f).coerceAtLeast(0.1f), thumb)
+    } catch (_: Exception) {
+        Pair(1.0f, null)
+    } finally {
+        try {
+            retriever.release()
+        } catch (_: Exception) {
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = accentColor
-            )
-        )
     }
 }
 
 @OptIn(UnstableApi::class)
-suspend fun exportStitchedWithFilters(context: Context, clips: List<RecordedClip>): Boolean =
-    suspendCancellableCoroutine { cont ->
-        if (clips.isEmpty()) {
-            cont.resume(false)
-            return@suspendCancellableCoroutine
-        }
-        val tempOut = File(context.cacheDir, "izzy_final_${System.currentTimeMillis()}.mp4")
-        val editedItems: List<EditedMediaItem> = clips.map { clip ->
-            val videoEffects = mutableListOf<Effect>()
-            clip.filter.glMatrix?.let { matrix ->
-                videoEffects.add(RgbMatrix { _, _ -> matrix })
-            }
-            EditedMediaItem.Builder(MediaItem.fromUri(clip.file.toURI().toString()))
-                .setEffects(Effects(emptyList(), videoEffects))
-                .build()
-        }
-        val sequence = EditedMediaItemSequence(editedItems)
-        val composition: Composition = Composition.Builder(listOf(sequence)).build()
-        val transformer = Transformer.Builder(context)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    try {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Video.Media.DISPLAY_NAME, "IzzyCam_${System.currentTimeMillis()}.mp4")
-                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/IzzyCam")
-                        }
-                        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                        if (uri != null) {
-                            context.contentResolver.openOutputStream(uri)?.use { out ->
-                                tempOut.inputStream().use { input -> input.copyTo(out) }
-                            }
-                        }
-                        tempOut.delete()
-                        if (cont.isActive) cont.resume(true)
-                    } catch (e: Exception) {
-                        tempOut.delete()
-                        if (cont.isActive) cont.resume(false)
-                    }
-                }
+fun exportStitchedClips(
+    context: Context,
+    clips: List<RecordedClip>,
+    onComplete: (Boolean, String) -> Unit
+) {
+    if (clips.isEmpty()) return
 
-                override fun onError(
-                    composition: Composition,
-                    exportResult: ExportResult,
-                    exportException: ExportException
-                ) {
-                    tempOut.delete()
-                    if (cont.isActive) cont.resume(false)
-                }
-            })
+    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+    val fileName = "VWFNDR_VUE_$timestamp.mp4"
+    val tempExport = File(context.cacheDir, fileName)
+
+    val use1080 = clips.first().is1080p
+    val targetW = if (use1080) 1080 else 720
+    val targetH = if (use1080) 1920 else 1280
+
+    val editedItems = clips.map { clip ->
+        val effects = mutableListOf<Effect>()
+        if (clip.filter != FilmFilter.NATURAL) {
+            val lut = LutProcessor.load(context, clip.filter)
+            if (lut != null) effects.add(CubeLutEffect(context, lut))
+        }
+        if (clip.targetFps < 24) {
+            effects.add(FrameDropEffect.createDefaultFrameDropEffect(clip.targetFps.toFloat()))
+        }
+        effects.add(
+            Presentation.createForWidthAndHeight(
+                targetW,
+                targetH,
+                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            )
+        )
+        val sourceDurationMs = (clip.durationSec * 1000f).toLong().coerceAtLeast(1L)
+        val trimStartMs = clip.trimStartMs.coerceIn(0L, sourceDurationMs - 1L)
+        val trimEndMs = (if (clip.trimEndMs < 0L) sourceDurationMs else clip.trimEndMs)
+            .coerceIn(trimStartMs + 1L, sourceDurationMs)
+        val mediaItem = MediaItem.Builder()
+            .setUri(Uri.fromFile(clip.file))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(trimStartMs)
+                    .setEndPositionMs(trimEndMs)
+                    .build()
+            )
             .build()
-        transformer.start(composition, tempOut.absolutePath)
+        EditedMediaItem.Builder(mediaItem)
+            .setEffects(Effects(emptyList(), effects))
+            .build()
     }
+
+    val sequence = EditedMediaItemSequence(editedItems)
+    val composition = Composition.Builder(listOf(sequence)).build()
+
+    val transformer = Transformer.Builder(context)
+        .addListener(object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                val saved = saveVideoToGallery(context, tempExport, fileName)
+                tempExport.delete()
+                onComplete(saved, if (saved) "Saved to Movies/VWFNDR/$fileName" else "Export save failed")
+            }
+
+            override fun onError(
+                composition: Composition,
+                exportResult: ExportResult,
+                exportException: ExportException
+            ) {
+                tempExport.delete()
+                onComplete(false, "Stitch error: ${exportException.message}")
+            }
+        })
+        .build()
+
+    transformer.start(composition, tempExport.absolutePath)
+}
+
+fun saveVideoToGallery(context: Context, sourceFile: File, displayName: String): Boolean {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VWFNDR")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        } else {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                "VWFNDR"
+            )
+            if (!dir.exists()) dir.mkdirs()
+            val dest = File(dir, displayName)
+            sourceFile.copyTo(dest, overwrite = true)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
