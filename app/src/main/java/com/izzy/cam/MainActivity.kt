@@ -904,6 +904,8 @@ fun VwfndrVueCameraApp() {
     var showGallery by remember { mutableStateOf(false) }
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
+    var showCamera2Test by remember { mutableStateOf(false) }
+    var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
         if (showSettingsPage) {
             cameraXInventory = runCatching {
@@ -1141,7 +1143,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode) {
+    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode, cameraRestartToken) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
@@ -1772,7 +1774,33 @@ fun VwfndrVueCameraApp() {
                     }
                 },
                 onOpenEditor = { },
+                onOpenCamera2Test = {
+                    coroutineScope.launch {
+                        runCatching {
+                            val provider = ProcessCameraProvider.getInstance(context).get()
+                            provider.unbindAll()
+                        }
+                        activeRecording?.stop()
+                        activeRecording = null
+                        isRecording = false
+                        camera = null
+                        videoCapture = null
+                        imageCapture = null
+                        showSettingsPage = false
+                        showCamera2Test = true
+                    }
+                },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true }
+            )
+        }
+
+        if (showCamera2Test) {
+            Camera2DirectCaptureScreen(
+                onClose = {
+                    showCamera2Test = false
+                    cameraRestartToken++
+                    isSettingsExpanded = true
+                }
             )
         }
 
@@ -2448,6 +2476,7 @@ fun CameraSettingsPage(
     disabledLensKeys: Set<String>,
     onToggleLens: (DetectedLens) -> Unit,
     onOpenEditor: () -> Unit,
+    onOpenCamera2Test: () -> Unit,
     onClose: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
@@ -2517,6 +2546,12 @@ fun CameraSettingsPage(
             Text(
                 "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. No camera is opened and the active CameraX session is untouched.",
                 color = TextDim, fontSize = 10.sp
+            )
+            SettingsChoiceRow(
+                "TEST CANDIDATE CAMERAS 2 / 3",
+                "DIRECT CAMERA2",
+                "OPEN EXPERIMENTAL SHOOTING SCREEN",
+                onOpenCamera2Test
             )
             SettingsChoiceRow(
                 "rescan Camera2 inventory",
