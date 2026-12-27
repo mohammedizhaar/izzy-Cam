@@ -514,7 +514,20 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
                 val physicalChars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     try { manager.getCameraCharacteristics(physicalId) } catch (_: Exception) { null }
                 } else logicalChars
-                val physical = readLensMetadata(manager, logicalId, physicalId, physicalChars) ?: continue
+                // If an OEM advertises a physical ID but withholds its metadata,
+                // retain it as an unknown auxiliary entry. Do not copy the parent's
+                // focal length/resolution and accidentally label it as another main lens.
+                val physical = readLensMetadata(manager, logicalId, physicalId, physicalChars)
+                    ?: LensMetadata(
+                        cameraId = logicalId,
+                        physicalCameraId = physicalId,
+                        facing = CameraCharacteristics.LENS_FACING_BACK,
+                        opticalFocalLengthMm = 0f,
+                        equivalentFocalLengthMm = 0f,
+                        minFocusDiopters = 0f,
+                        megapixels = 0f,
+                        maxDigitalZoom = 1f
+                    )
                 if (physical.facing != CameraCharacteristics.LENS_FACING_BACK) continue
                 // Include physical children even when the parent omits focal metadata.
                 // Unknown zoom/FOV is represented as 1x rather than silently dropping the lens.
@@ -571,6 +584,8 @@ fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
             isMacro -> "MACRO"
             isUltraWide -> "ULTRA WIDE"
             isTele -> "TELE"
+            metadata.physicalCameraId != null && metadata.megapixels <= 0f &&
+                metadata.equivalentFocalLengthMm <= 0f -> "AUXILIARY"
             metadata == primaryBack -> "MAIN"
             else -> "WIDE"
         }
@@ -1427,16 +1442,16 @@ fun VwfndrVueCameraApp() {
                     )
                 }
             }
-        }
 
-        // ROW 4: orientation tile; remaining slots are reserved for future options.
-        AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
-            Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
-                    orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                })
-                repeat(3) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+            // ROW 4: orientation tile plus three reserved tiles for future options.
+            AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
+                Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
+                        orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    })
+                    repeat(3) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+                }
             }
         }
 
