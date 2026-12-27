@@ -240,6 +240,7 @@ fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, onClose:
     val testableEntries = remember(discoveryReport) {
         discoveryReport.entries.filter { it.metadataAvailable && it.parentLogicalId == null }
             .distinctBy { it.cameraId }
+            .sortedBy { if (it.discoverySource == "CANDIDATE ID PROBE") 0 else 1 }
     }
     val status = remember { mutableStateOf("Select a candidate camera ID to test") }
     val savedMessage = remember { mutableStateOf("") }
@@ -290,7 +291,7 @@ fun Camera2DirectCaptureScreen(discoveryReport: Camera2DiscoveryReport, onClose:
                 factory = {
                     textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                            controller.open(selectedId.value, textureView)
+                            selectedId.value.takeIf { it.isNotBlank() }?.let { controller.open(it, textureView) }
                         }
                         override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
                         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
