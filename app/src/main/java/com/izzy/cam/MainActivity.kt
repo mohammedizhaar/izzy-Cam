@@ -793,16 +793,6 @@ fun VwfndrVueCameraApp() {
     val allCameraHardware = remember { runCatching { probeCameraHardware(context) }.getOrElse { emptyList() } }
     val legacyCameraInventory = remember { probeLegacyCameraInventory() }
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(showSettingsPage) {
-        if (showSettingsPage) {
-            cameraXInventory = runCatching {
-                val provider = ProcessCameraProvider.getInstance(context).get()
-                provider.availableCameraInfos.map { info ->
-                    runCatching { Camera2CameraInfo.from(info).cameraId }.getOrElse { info.toString() }
-                }.distinct().sorted()
-            }.getOrElse { emptyList() }
-        }
-    }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -838,6 +828,16 @@ fun VwfndrVueCameraApp() {
     var showGallery by remember { mutableStateOf(false) }
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettingsPage) {
+        if (showSettingsPage) {
+            cameraXInventory = runCatching {
+                val provider = ProcessCameraProvider.getInstance(context).get()
+                provider.availableCameraInfos.map { info ->
+                    runCatching { Camera2CameraInfo.from(info).cameraId }.getOrElse { info.toString() }
+                }.distinct().sorted()
+            }.getOrElse { emptyList() }
+        }
+    }
     var isPhotoMode by remember { mutableStateOf(false) }
     var orientationLock by remember { mutableStateOf("AUTO") }
     var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
