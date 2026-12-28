@@ -376,6 +376,15 @@ fun loadDraftsFromDisk(context: Context): List<RecordedClip> {
 }
 
 class MainActivity : ComponentActivity() {
+    var volumeUpShutterAction: (() -> Boolean)? = null
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP && event.repeatCount == 0) {
+            if (volumeUpShutterAction?.invoke() == true) return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -1418,6 +1427,34 @@ fun VwfndrVueCameraApp() {
         }
         activeRecording?.stop()
         activeRecording = null
+    }
+
+    val latestVolumeUpAction by rememberUpdatedState<() -> Unit> {
+        if (isTimelapseRecording) {
+            stopTimelapse()
+        } else if (timelapseMode != "OFF") {
+            startTimelapse()
+        } else if (isPhotoMode) {
+            if (!isCapturingPhoto && !isExporting) captureStillPhoto()
+        } else if (isRecording) {
+            resumeAfterLensSwitch = false
+            stopClipRecording()
+        } else if (!isStartingVideo && !isExporting) {
+            startClipRecording(videoCapture)
+        }
+    }
+    DisposableEffect(context) {
+        val activity = context as? MainActivity
+        activity?.volumeUpShutterAction = {
+            val onCameraScreen = !showGallery && !showMoments && !showSettingsPage && !showVueEditor
+            if (onCameraScreen && !isExporting) {
+                latestVolumeUpAction()
+                true
+            } else false
+        }
+        onDispose {
+            activity?.volumeUpShutterAction = null
+        }
     }
 
     suspend fun captureTimelapseFrame(file: File): Boolean {
