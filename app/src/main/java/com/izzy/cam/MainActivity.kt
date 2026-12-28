@@ -2273,6 +2273,91 @@ private fun renderMomentsMontage(
     }
 }
 
+@OptIn(UnstableApi::class)
+private fun renderTimelapseFrames(
+    context: Context,
+    frames: List<File>,
+    outputFile: File,
+    onComplete: (Boolean, String?) -> Unit
+) {
+    try {
+        val editedFrames = frames.filter { it.exists() && it.length() > 0L }.map { frame ->
+            val image = MediaItem.Builder()
+                .setUri(Uri.fromFile(frame))
+                .setImageDurationMs(42L)
+                .build()
+            EditedMediaItem.Builder(image)
+                .setFrameRate(24)
+                .setEffects(Effects(emptyList(), listOf(
+                    Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+                )))
+                .build()
+        }
+        if (editedFrames.isEmpty()) {
+            onComplete(false, "No timelapse frames were captured.")
+            return
+        }
+        outputFile.parentFile?.mkdirs()
+        val composition = Composition.Builder(listOf(EditedMediaItemSequence(editedFrames))).build()
+        val transformer = Transformer.Builder(context)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    onComplete(true, null)
+                }
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException
+                ) {
+                    onComplete(false, exportException.message ?: "Timelapse export failed.")
+                }
+            })
+            .build()
+        transformer.start(composition, outputFile.absolutePath)
+    } catch (error: Exception) {
+        onComplete(false, error.message ?: "Couldn't create timelapse video.")
+    }
+}
+
+private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boolean {
+    return try {
+        val name = "IZZY_TIMELAPSE_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())}.mp4"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam/Timelapse")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    sourceFile.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not write timelapse video")
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+        } else {
+            val directory = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                "Izzy Cam/Timelapse"
+            ).apply { if (!exists()) mkdirs() }
+            val destination = File(directory, name)
+            sourceFile.copyTo(destination, overwrite = true)
+            MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("video/mp4"), null)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
+
 private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boolean {
     return try {
         val name = "IZZY_MOMENTS_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())}.mp4"
