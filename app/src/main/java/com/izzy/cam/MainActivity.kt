@@ -1302,7 +1302,7 @@ fun VwfndrVueCameraApp() {
                                     context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
                                 )
                             }
-                            Toast.makeText(context, if (recordingMode == "VLOG") "VLOG clip saved" else "Video saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                            // Successful video saves stay visually quiet.
                         } else {
                             Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
                         }
@@ -1396,7 +1396,7 @@ fun VwfndrVueCameraApp() {
                     temporaryPhoto.delete()
                     isCapturingPhoto = false
                 }
-                if (saved) Toast.makeText(context, "Photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                // Successful photo saves stay visually quiet.
             }
             override fun onError(exception: ImageCaptureException) {
                 temporaryPhoto.delete()
@@ -1950,7 +1950,7 @@ fun VwfndrVueCameraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(80.dp),
+                        .height(76.dp),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     VwfndrGridCell(
@@ -2022,7 +2022,7 @@ fun VwfndrVueCameraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(82.dp),
+                        .height(76.dp),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     VwfndrGridCell(
@@ -2202,7 +2202,7 @@ fun VwfndrVueCameraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(74.dp)
+                        .height(76.dp)
                         .background(GridLine)
                         .padding(top = 1.dp),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
@@ -2249,7 +2249,7 @@ fun VwfndrVueCameraApp() {
 
             // ROW 4: orientation and per-lens stabilization controls.
             AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
-                Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(Modifier.fillMaxWidth().height(76.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                     VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
                         orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2924,7 +2924,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
                         Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
+                            Box(Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
@@ -3171,7 +3171,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                             Image(bitmap = fullImage!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
                         }
                     }
-                    Text("✕", color = TextBright, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
+                    Text("✕", color = TextBright, fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
                 }
             }
         }
@@ -3620,7 +3620,7 @@ fun DirectRulerSlider(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .height(34.dp)
             .background(Color(0xFF070708))
             .border(0.5.dp, GridLine)
             .pointerInput(Unit) {
