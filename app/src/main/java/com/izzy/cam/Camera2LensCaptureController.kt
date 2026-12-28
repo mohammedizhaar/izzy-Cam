@@ -481,6 +481,11 @@ internal class Camera2LensCaptureController(
                                 addTarget(recorderSurface)
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                                 applyManualControls(this, id)
+                                if ((manualShutterNorm == null && manualIsoNorm == null) &&
+                                    chars.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
+                                ) {
+                                    set(CaptureRequest.CONTROL_AE_LOCK, true)
+                                }
                                 fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                                 applyStabilization(this)
                             }.build()
