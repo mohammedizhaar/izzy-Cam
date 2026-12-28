@@ -70,7 +70,16 @@ internal fun processRecordedVideoUri(
     if (sourceUri.scheme == "file") {
         val file = sourceUri.path?.let(::File)
         if (file == null) { onComplete(false, "Video file path unavailable"); return }
-        processRecordedVideoFile(context, file, filter, settings, onComplete)
+        val original = if (saveOriginalToo) File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) } else null
+        processRecordedVideoFile(context, file, filter, settings) { ok, message ->
+            if (original != null) {
+                runCatching {
+                    val scanner = android.media.MediaScannerConnection::class.java
+                    scanner.getMethod("scanFile", Context::class.java, Array<String>::class.java, Array<String>::class.java, android.media.MediaScannerConnection.OnScanCompletedListener::class.java)
+                }
+            }
+            onComplete(ok, if (ok && original != null) "Graded video and original saved" else message)
+        }
         return
     }
     var originalUri: Uri? = null
