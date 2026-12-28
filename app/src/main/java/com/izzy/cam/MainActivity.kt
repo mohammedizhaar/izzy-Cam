@@ -2826,7 +2826,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         dx += change.position.x - change.previousPosition.x
                         dy += change.position.y - change.previousPosition.y
                     } while (event.changes.any { it.pressed })
-                    if (dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
+                    if (selectedClip == null && dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
                 }
             }
     ) {
@@ -2929,8 +2929,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         val thumb by produceState<Bitmap?>(null, clip.media.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
-                        Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Box(Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
+                        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.fillMaxWidth().height(156.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
@@ -3035,7 +3035,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
 private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? = try {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        context.contentResolver.loadThumbnail(item.uri, android.util.Size(1080, 1080), null)
+        context.contentResolver.loadThumbnail(item.uri, android.util.Size(1600, 1600), null)
     } else if (item.mimeType.startsWith("video/")) {
         MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
     } else {
