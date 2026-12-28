@@ -2150,11 +2150,11 @@ private fun queryTodaysIzzyVideos(context: Context): List<GalleryMedia> {
     val args: Array<String>
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         selection = "${MediaStore.Video.Media.RELATIVE_PATH} = ? AND ${MediaStore.Video.Media.DATE_ADDED} >= ?"
-        args = arrayOf("DCIM/Izzy Cam/", startOfTodaySeconds.toString())
+        args = arrayOf("DCIM/Izzy Cam/VLOG/", startOfTodaySeconds.toString())
     } else {
         selection = "${MediaStore.Video.Media.DATA} LIKE ? AND ${MediaStore.Video.Media.DATE_ADDED} >= ?"
         args = arrayOf(
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam/%").absolutePath,
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam/VLOG/%").absolutePath,
             startOfTodaySeconds.toString()
         )
     }
@@ -2220,14 +2220,12 @@ private fun renderMomentsMontage(
 ) {
     try {
         val editedItems = mutableListOf<EditedMediaItem>()
-        var remainingUs = 60_000_000L
         clips.forEach { clip ->
-            if (remainingUs <= 0L) return@forEach
             val sourceStart = clip.trimStartMs.coerceAtLeast(0L)
             val sourceEnd = clip.trimEndMs.coerceAtLeast(sourceStart + 1L)
-            val selectedDurationUs = ((sourceEnd - sourceStart) * 1000L).coerceAtMost(remainingUs)
+            val selectedDurationUs = (sourceEnd - sourceStart) * 1000L
             if (selectedDurationUs <= 0L) return@forEach
-            val actualEndMs = sourceStart + (selectedDurationUs / 1000L)
+            val actualEndMs = sourceEnd
             val mediaItem = MediaItem.Builder()
                 .setUri(clip.media.uri)
                 .setClippingConfiguration(
@@ -2247,7 +2245,6 @@ private fun renderMomentsMontage(
                     .setEffects(Effects(emptyList(), effects))
                     .build()
             )
-            remainingUs -= selectedDurationUs
         }
         if (editedItems.isEmpty()) {
             onComplete(false, "There are no usable clips to make today's video.")
@@ -2384,7 +2381,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     }
 
     val totalSelectedMs = clips.sumOf { it.keptDurationMs }
-    val montageDurationMs = totalSelectedMs.coerceAtMost(60_000L)
+    val montageDurationMs = totalSelectedMs
     val selectedClip = clips.getOrNull(selectedClipIndex)
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
@@ -2441,7 +2438,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     isBuilding -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("putting today together…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
-                            Text("Preparing your one-minute cut", color = TextDim, fontSize = 10.sp)
+                            Text("Preparing today's full cut", color = TextDim, fontSize = 10.sp)
                         }
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
@@ -2456,7 +2453,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("TODAY'S CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "${todayClips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC / 60 SEC",
+                        "${todayClips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC TOTAL",
                         color = TextDim, fontSize = 9.sp
                     )
                 }
