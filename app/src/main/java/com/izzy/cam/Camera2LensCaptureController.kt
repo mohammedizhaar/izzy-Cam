@@ -196,7 +196,25 @@ internal class Camera2LensCaptureController(
                 ?: throw IllegalStateException("JPEG output is not supported")
             val surfaceTexture = textureView.surfaceTexture
                 ?: throw IllegalStateException("Preview surface unavailable")
-            surfaceTexture.setDefaultBufferSize(1280, 720)
+            // Match the preview stream to the actual TextureView shape instead
+            // of forcing every auxiliary camera into a 16:9 buffer. Some UW and
+            // macro modules expose different native preview aspect ratios; a
+            // mismatched fixed buffer can make the live image appear stretched.
+            val previewSizes = map.getOutputSizes(android.graphics.SurfaceTexture::class.java)
+                ?.toList().orEmpty()
+            val viewWidth = textureView.width.coerceAtLeast(1)
+            val viewHeight = textureView.height.coerceAtLeast(1)
+            val viewRatio = viewWidth.toDouble() / viewHeight.toDouble()
+            val previewSize = previewSizes.minByOrNull { size ->
+                val ratio = size.width.toDouble() / size.height.toDouble()
+                val ratioPenalty = kotlin.math.abs(kotlin.math.ln(ratio / viewRatio))
+                val resolutionPenalty = kotlin.math.abs(
+                    kotlin.math.ln((size.width.toDouble() * size.height) /
+                        (viewWidth.toDouble() * viewHeight).coerceAtLeast(1.0))
+                ) * 0.08
+                ratioPenalty + resolutionPenalty
+            } ?: throw IllegalStateException("Preview output is not supported")
+            surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
             previewSurface = Surface(surfaceTexture)
             reader = ImageReader.newInstance(jpegSize.width, jpegSize.height, android.graphics.ImageFormat.JPEG, 2).also { imageReader ->
                 imageReader.setOnImageAvailableListener({ source ->
