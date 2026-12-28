@@ -1850,7 +1850,14 @@ fun VwfndrVueCameraApp() {
             )
         }
 
-        control.setCaptureRequestOptions(builder.build())
+        if (currentLens.isFront) {
+            // Front-camera still capture must use the HAL's normal automatic
+            // request defaults. Rear-camera manual/FPS/focus overrides can
+            // produce invalid JPEG output on some front-camera HALs.
+            control.clearCaptureRequestOptions()
+        } else {
+            control.setCaptureRequestOptions(builder.build())
+        }
     }
 
     val activeDialValue = when (activeDialTarget) {
