@@ -16,6 +16,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.TextureView
@@ -124,6 +125,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -1039,6 +1041,16 @@ fun VwfndrVueCameraApp() {
     var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", true)) }
     var fpsIdx by remember { mutableIntStateOf(fpsOptions.indexOf(lensPreferences.getInt("default_fps", 24)).takeIf { it >= 0 } ?: 4) }
     var clipDurIdx by remember { mutableIntStateOf(clipDurations.indexOf(lensPreferences.getInt("default_clip_seconds", 3)).takeIf { it >= 0 } ?: 2) }
+    var timelapseMode by remember { mutableStateOf(lensPreferences.getString("timelapse_mode", "OFF") ?: "OFF") }
+    var customTimelapseIntervalSec by remember { mutableFloatStateOf(lensPreferences.getFloat("timelapse_custom_interval_sec", 5f).coerceIn(0.1f, 3600f)) }
+    LaunchedEffect(timelapseMode) { lensPreferences.edit().putString("timelapse_mode", timelapseMode).apply() }
+    LaunchedEffect(customTimelapseIntervalSec) { lensPreferences.edit().putFloat("timelapse_custom_interval_sec", customTimelapseIntervalSec.coerceIn(0.1f, 3600f)).apply() }
+    val timelapseIntervalSec = when (timelapseMode) {
+        "1S" -> 1f
+        "2S" -> 2f
+        "CUSTOM" -> customTimelapseIntervalSec
+        else -> 0f
+    }
     LaunchedEffect(is1080p) { lensPreferences.edit().putBoolean("default_1080p", is1080p).apply() }
     LaunchedEffect(fpsIdx) { lensPreferences.edit().putInt("default_fps", fpsOptions[fpsIdx.coerceIn(fpsOptions.indices)]).apply() }
     LaunchedEffect(clipDurIdx) { lensPreferences.edit().putInt("default_clip_seconds", clipDurations[clipDurIdx.coerceIn(clipDurations.indices)]).apply() }
@@ -1068,6 +1080,10 @@ fun VwfndrVueCameraApp() {
     val recordedClips = remember { mutableStateListOf<RecordedClip>() }
     var isExporting by remember { mutableStateOf(false) }
     var isCapturingPhoto by remember { mutableStateOf(false) }
+    var isTimelapseRecording by remember { mutableStateOf(false) }
+    var timelapseElapsedMs by remember { mutableLongStateOf(0L) }
+    var timelapseFrameCount by remember { mutableIntStateOf(0) }
+    val timelapseFrames = remember { mutableStateListOf<File>() }
     var flashEnabled by remember { mutableStateOf(false) }
 
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
@@ -1331,8 +1347,95 @@ fun VwfndrVueCameraApp() {
         activeRecording = null
     }
 
-    LaunchedEffect(isRecording, currentClipSec, recordingMode) {
-        if (isRecording && recordingMode == "VLOG" && currentClipSec > 0) {
+    suspend fun captureTimelapseFrame(file: File): Boolean {
+        val completed = CompletableDeferred<Boolean>()
+        if (selectedCamera2LensId != null) {
+            camera2Controller.captureTimelapseFrame(file) { completed.complete(it) }
+        } else {
+            val capture = imageCapture ?: return false
+            capture.takePicture(
+                ImageCapture.OutputFileOptions.Builder(file).build(),
+                ContextCompat.getMainExecutor(context),
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                        completed.complete(file.exists() && file.length() > 0L)
+                    }
+                    override fun onError(exception: ImageCaptureException) {
+                        completed.complete(false)
+                    }
+                }
+            )
+        }
+        return completed.await()
+    }
+
+    fun startTimelapse() {
+        if (isRecording || isExporting || timelapseIntervalSec <= 0f) return
+        timelapseFrames.clear()
+        timelapseFrameCount = 0
+        timelapseElapsedMs = 0L
+        isRecording = true
+        isTimelapseRecording = true
+        coroutineScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            val intervalMs = (timelapseIntervalSec * 1000f).toLong().coerceAtLeast(100L)
+            var frameIndex = 0
+            val frameDirectory = File(context.cacheDir, "izzy_timelapse_frames").apply {
+                if (exists()) listFiles()?.forEach { it.delete() }
+                else mkdirs()
+            }
+            while (isTimelapseRecording) {
+                val frame = File(frameDirectory, "frame_${frameIndex.toString().padStart(6, '0')}.jpg")
+                val captured = runCatching { captureTimelapseFrame(frame) }.getOrDefault(false)
+                if (!captured) {
+                    frame.delete()
+                    isTimelapseRecording = false
+                    Toast.makeText(context, "Timelapse frame capture failed", Toast.LENGTH_LONG).show()
+                    break
+                }
+                timelapseFrames.add(frame)
+                frameIndex++
+                timelapseFrameCount = frameIndex
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                timelapseElapsedMs = elapsed
+                val nextFrameAt = startedAt + frameIndex * intervalMs
+                while (isTimelapseRecording && SystemClock.elapsedRealtime() < nextFrameAt) {
+                    timelapseElapsedMs = SystemClock.elapsedRealtime() - startedAt
+                    delay(minOf(200L, (nextFrameAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+                }
+            }
+            timelapseElapsedMs = SystemClock.elapsedRealtime() - startedAt
+            isRecording = false
+            isTimelapseRecording = false
+            if (timelapseFrames.isNotEmpty()) {
+                isExporting = true
+                val output = File(context.cacheDir, "izzy_timelapse_${System.currentTimeMillis()}.mp4")
+                val rendered = CompletableDeferred<Pair<Boolean, String?>>()
+                renderTimelapseFrames(context, timelapseFrames.toList(), output) { ok, error ->
+                    rendered.complete(ok to error)
+                }
+                val (renderedOk, renderError) = rendered.await()
+                val saved = renderedOk && withContext(Dispatchers.IO) { saveTimelapseVideoToGallery(context, output) }
+                output.delete()
+                timelapseFrames.toList().forEach { it.delete() }
+                timelapseFrames.clear()
+                frameDirectory.delete()
+                isExporting = false
+                Toast.makeText(
+                    context,
+                    if (saved) "Timelapse saved • ${frameIndex} frames • 24 FPS" else renderError ?: "Timelapse export failed",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    fun stopTimelapse() {
+        isTimelapseRecording = false
+    }
+
+    LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording) {
+        if (isRecording && !isTimelapseRecording && recordingMode == "VLOG" && currentClipSec > 0) {
             val totalMs = currentClipSec * 1000L
             val stepMs = 40L
             var elapsed = 0L
