@@ -1425,7 +1425,11 @@ fun VwfndrVueCameraApp() {
                 isExporting = false
                 Toast.makeText(
                     context,
-                    if (saved) "Timelapse saved • ${frameIndex} frames • 24 FPS" else renderError ?: "Timelapse export failed",
+                    when {
+                        saved -> "Timelapse saved • ${frameIndex} frames • 24 FPS"
+                        !renderedOk -> renderError ?: "Timelapse encoding failed"
+                        else -> "Timelapse encoded but couldn't be saved to the gallery"
+                    },
                     Toast.LENGTH_LONG
                 ).show()
             }
