@@ -206,9 +206,14 @@ internal class Camera2LensCaptureController(
                 ?.toList().orEmpty()
             val viewWidth = textureView.width.coerceAtLeast(1)
             val viewHeight = textureView.height.coerceAtLeast(1)
-            // The TextureView is portrait in the app, while camera output buffers
-            // are reported in sensor landscape orientation on these devices.
-            val viewRatio = max(viewWidth, viewHeight).toDouble() / min(viewWidth, viewHeight).coerceAtLeast(1).toDouble()
+            // Compare against the view's shape after accounting for the sensor
+            // orientation. Auxiliary modules can report different orientations.
+            val sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+            val viewRatio = if (sensorOrientation % 180 != 0) {
+                viewHeight.toDouble() / viewWidth.coerceAtLeast(1).toDouble()
+            } else {
+                viewWidth.toDouble() / viewHeight.coerceAtLeast(1).toDouble()
+            }
             val previewSize = previewSizes.minByOrNull { size ->
                 val ratio = size.width.toDouble() / size.height.toDouble()
                 val ratioPenalty = kotlin.math.abs(kotlin.math.ln(ratio / viewRatio))
