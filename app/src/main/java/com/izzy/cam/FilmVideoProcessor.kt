@@ -73,10 +73,12 @@ internal fun processRecordedVideoUri(
         val original = if (saveOriginalToo) File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) } else null
         processRecordedVideoFile(context, file, filter, settings) { ok, message ->
             if (original != null) {
-                runCatching {
-                    val scanner = android.media.MediaScannerConnection::class.java
-                    scanner.getMethod("scanFile", Context::class.java, Array<String>::class.java, Array<String>::class.java, android.media.MediaScannerConnection.OnScanCompletedListener::class.java)
-                }
+                android.media.MediaScannerConnection.scanFile(
+                    context, arrayOf(file.absolutePath, original.absolutePath),
+                    arrayOf("video/mp4", "video/mp4"), null
+                )
+            } else if (file.exists()) {
+                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("video/mp4"), null)
             }
             onComplete(ok, if (ok && original != null) "Graded video and original saved" else message)
         }
