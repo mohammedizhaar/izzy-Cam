@@ -310,7 +310,7 @@ internal class Camera2LensCaptureController(
     }
 
     @Suppress("DEPRECATION")
-    fun startVideo(fps: Int, record1080p: Boolean, deviceOrientationDegrees: Int) {
+    fun startVideo(fps: Int, record1080p: Boolean, deviceOrientationDegrees: Int, vlogMode: Boolean = true) {
         handler.post {
             val camera = device
             val preview = previewSurface
@@ -443,7 +443,7 @@ internal class Camera2LensCaptureController(
                 runCatching { currentRecorder?.reset(); currentRecorder?.release() }
             }
             if (file != null && file.exists() && file.length() > 0L) {
-                val saved = saveVideo(file, selectedId ?: "camera")
+                val saved = saveVideo(file, selectedId ?: "camera", vlogMode)
                 file.delete()
                 if (saved) onVideoSaved(true, "Video saved to DCIM/Izzy Cam")
                 else onVideoSaved(false, "Could not save video to DCIM/Izzy Cam")
@@ -455,7 +455,7 @@ internal class Camera2LensCaptureController(
         }
     }
 
-    private fun saveVideo(source: File, id: String): Boolean {
+    private fun saveVideo(source: File, id: String, vlogMode: Boolean): Boolean {
         var uri: Uri? = null
         return try {
             val name = "IZZY_CAM2_${id}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
@@ -463,7 +463,7 @@ internal class Camera2LensCaptureController(
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Izzy Cam")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, if (vlogMode) "${Environment.DIRECTORY_DCIM}/Izzy Cam/VLOG" else "${Environment.DIRECTORY_DCIM}/Izzy Cam")
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
             }
