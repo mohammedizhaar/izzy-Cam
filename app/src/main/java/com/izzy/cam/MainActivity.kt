@@ -1104,6 +1104,11 @@ fun VwfndrVueCameraApp() {
     val recordedClips = remember { mutableStateListOf<RecordedClip>() }
     var isExporting by remember { mutableStateOf(false) }
     var isCapturingPhoto by remember { mutableStateOf(false) }
+    val shutterHoleScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isCapturingPhoto) 1.38f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 100),
+        label = "shutterHole"
+    )
     var isTimelapseRecording by remember { mutableStateOf(false) }
     var timelapseElapsedMs by remember { mutableLongStateOf(0L) }
     var timelapseFrameCount by remember { mutableIntStateOf(0) }
@@ -2123,7 +2128,7 @@ fun VwfndrVueCameraApp() {
                             if (isRecording) {
                                 Box(modifier = Modifier.size(18.dp).background(Color.White, RoundedCornerShape(3.dp)))
                             } else if (isPhotoMode) {
-                                Box(modifier = Modifier.size(25.dp).clip(CircleShape).background(Color.Black))
+                                Box(modifier = Modifier.size(25.dp).graphicsLayer { scaleX = shutterHoleScale; scaleY = shutterHoleScale }.clip(CircleShape).background(Color.Black))
                             } else {
                                 Canvas(modifier = Modifier.size(24.dp)) {
                                     val c = Color.Black
