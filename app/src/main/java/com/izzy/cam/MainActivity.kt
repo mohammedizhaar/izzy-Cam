@@ -2583,6 +2583,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         clips.addAll(refreshed)
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
+    val selectedClip = clips.getOrNull(selectedClipIndex)
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
     var trimDragHandle by remember { mutableIntStateOf(0) }
@@ -2655,7 +2656,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
     val totalSelectedMs = clips.sumOf { it.keptDurationMs }
     val montageDurationMs = totalSelectedMs
-    val selectedClip = clips.getOrNull(selectedClipIndex)
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
 
