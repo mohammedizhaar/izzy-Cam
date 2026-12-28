@@ -1239,7 +1239,7 @@ fun VwfndrVueCameraApp() {
             Camera2CameraInfo.from(it.cameraInfo).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
         } == true
         val manualExposureSelected = speedNorm != null || isoNorm != null
-        val beginRecording = {
+        val beginRecording: () -> Unit = {
             isStartingVideo = false
             isRecording = true
             activeRecording = pendingRecording
@@ -1248,35 +1248,51 @@ fun VwfndrVueCameraApp() {
                     if (event is VideoRecordEvent.Finalize) {
                         isRecording = false
                         clipProgress = 0f
-                        if (aeLockAvailable && !manualExposureSelected) {
+                        if (aeLockAvailable && !manualExposureSelected && activeCamera != null) {
                             runCatching {
-                                Camera2CameraControl.from(activeCamera!!.cameraControl).setCaptureRequestOptions(
+                                Camera2CameraControl.from(activeCamera.cameraControl).setCaptureRequestOptions(
                                     CaptureRequestOptions.Builder()
                                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
                                         .build()
                                 )
                             }
                         }
-                    if (!event.hasError()) {
-                        val savedUri = event.outputResults.outputUri
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
-                            val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-                            context.contentResolver.update(savedUri, ready, null, null)
-                        } else if (savedUri != Uri.EMPTY) {
-                            MediaScannerConnection.scanFile(
-                                context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
-                            )
+                        if (!event.hasError()) {
+                            val savedUri = event.outputResults.outputUri
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
+                                val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                                context.contentResolver.update(savedUri, ready, null, null)
+                            } else if (savedUri != Uri.EMPTY) {
+                                MediaScannerConnection.scanFile(
+                                    context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
+                                )
+                            }
+                            Toast.makeText(context, if (recordingMode == "VLOG") "VLOG clip saved" else "Video saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(context, if (recordingMode == "VLOG") "VLOG clip saved" else "Video saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
-                    }
-                    if (resumeAfterLensSwitch) {
-                        resumeAfterLensSwitch = false
-                        startClipRecording(videoCapture)
+                        if (resumeAfterLensSwitch) {
+                            resumeAfterLensSwitch = false
+                            startClipRecording(videoCapture)
+                        }
                     }
                 }
+        }
+        if (aeLockAvailable && !manualExposureSelected && activeCamera != null) {
+            isStartingVideo = true
+            runCatching {
+                Camera2CameraControl.from(activeCamera.cameraControl).setCaptureRequestOptions(
+                    CaptureRequestOptions.Builder()
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+                        .build()
+                ).addListener({ beginRecording() }, ContextCompat.getMainExecutor(context))
+            }.onFailure {
+                isStartingVideo = false
+                beginRecording()
             }
+        } else {
+            beginRecording()
+        }
     }
 
     fun captureStillPhoto() {
