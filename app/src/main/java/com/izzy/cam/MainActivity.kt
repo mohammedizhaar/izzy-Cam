@@ -2349,7 +2349,9 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     val izzyFolder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
     collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "image/jpeg")
     collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "video/mp4")
-    return result.sortedByDescending { it.dateAdded }
+    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/VLOG/", File(izzyFolder, "VLOG"), "video/mp4")
+    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/Timelapse/", File(izzyFolder, "Timelapse"), "video/mp4")
+    return result.distinctBy { it.uri.toString() }.sortedByDescending { it.dateAdded }
 }
 
 private data class MomentClip(
