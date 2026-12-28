@@ -3064,8 +3064,9 @@ private fun loadFullGalleryImage(context: Context, uri: Uri): Bitmap? = try {
 
 @Composable
 fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
-    val media = remember { queryIzzyGallery(context) }
+    val media = remember { mutableStateListOf<GalleryMedia>().apply { addAll(queryIzzyGallery(context)) } }
     var selectedItem by remember { mutableStateOf<GalleryMedia?>(null) }
+    var pendingDelete by remember { mutableStateOf<GalleryMedia?>(null) }
     Box(
         Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()
             .pointerInput(Unit) {
@@ -3172,6 +3173,27 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                         }
                     }
                     Text("✕", color = TextBright, fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
+                }
+            }
+        }
+        pendingDelete?.let { itemToDelete ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth(0.82f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF202024)).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Delete this item?", color = TextBright, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("This will permanently delete ${itemToDelete.displayName}.", color = TextDim, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        Text("CANCEL", color = TextBright, fontSize = 11.sp, modifier = Modifier.clickable { pendingDelete = null }.padding(10.dp))
+                        Text("DELETE", color = RecRed, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                val deleted = runCatching { context.contentResolver.delete(itemToDelete.uri, null, null) > 0 }.getOrDefault(false)
+                                if (deleted) {
+                                    media.removeAll { it.uri == itemToDelete.uri }
+                                    selectedItem = null
+                                } else Toast.makeText(context, "Couldn't delete this item", Toast.LENGTH_SHORT).show()
+                                pendingDelete = null
+                            }.padding(10.dp))
+                    }
                 }
             }
         }
