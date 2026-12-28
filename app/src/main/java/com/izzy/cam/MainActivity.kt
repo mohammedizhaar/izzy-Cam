@@ -2830,7 +2830,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("moments", color = TextBright, fontSize = 34.sp, fontWeight = FontWeight.Light)
+                    Text("Moments", color = NeonLime, fontSize = 34.sp, fontWeight = FontWeight.Light)
                     Text(todayLabel.uppercase(), color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("CAMERA  ✕", color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold,
@@ -3084,7 +3084,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("gallery", color = TextBright, fontSize = 31.sp, fontWeight = FontWeight.Light)
+                    Text("Gallery", color = NeonLime, fontSize = 31.sp, fontWeight = FontWeight.Light)
                     Text(
                         "${media.size} PHOTOS & CLIPS",
                         color = TextDim,
