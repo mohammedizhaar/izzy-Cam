@@ -1417,7 +1417,8 @@ fun VwfndrVueCameraApp() {
                     temporaryPhoto.inputStream().use { input ->
                         if (input.read(header) == 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()) {
                             val originalBytes = temporaryPhoto.readBytes()
-                            val gradedBytes = gradeJpegBytes(originalBytes, activeFilter, activeFilmAdjustments)
+                            // Preserve the camera-produced JPEG byte-for-byte until EXIF/orientation-safe photo grading is implemented.
+                            val gradedBytes = originalBytes
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                 val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                                     ?: throw IllegalStateException("Could not create photo entry")
