@@ -2316,9 +2316,35 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
-    LaunchedEffect(todayClips) {
+    val importedClips = remember { mutableStateListOf<MomentClip>() }
+    val removedClipUris = remember { mutableStateListOf<String>() }
+    val importVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull() ?: "Imported clip"
+            val duration = runCatching {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally { retriever.release() }
+                }
+            }.getOrDefault(0L)
+            if (duration > 0L) {
+                val media = GalleryMedia(uri, "video/mp4", name, System.currentTimeMillis() / 1000L, duration)
+                importedClips.add(MomentClip(media))
+                removedClipUris.remove(uri.toString())
+            } else Toast.makeText(context, "Couldn't read that video", Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(todayClips, importedClips.size, removedClipUris.size) {
         val previous = clips.associateBy { it.media.uri.toString() }
-        val refreshed = todayClips.map { media ->
+        val combined = (todayClips + importedClips.map { it.media }).distinctBy { it.uri.toString() }
+        val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
         clips.clear()
@@ -2403,7 +2429,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
             }
     ) {
-        Column(Modifier.fillMaxSize().then(if (selectedClip != null) Modifier.blur(14.dp) else Modifier)) {
+        Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2423,6 +2449,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 when {
+                    selectedClip != null -> {
+                        GalleryVideoPlayer(context, selectedClip.media)
+                    }
                     previewFile != null && previewFile!!.exists() -> {
                         GalleryVideoPlayer(
                             context,
@@ -2482,6 +2511,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             ) {
                 Text("TODAY'S CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
+                Text("+ IMPORT", color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { importVideoLauncher.launch(arrayOf("video/*")) }.padding(horizontal = 8.dp, vertical = 5.dp))
                 Text("TRIM OR REMOVE", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
             }
 
@@ -2513,6 +2544,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 Text("×", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.75f), CircleShape)
                                         .clickable {
+                                            removedClipUris.add(clip.media.uri.toString())
                                             clips.removeAt(index)
                                             selectedClipIndex = -1
                                         }.padding(horizontal = 6.dp, vertical = 2.dp))
