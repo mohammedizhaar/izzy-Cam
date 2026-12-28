@@ -59,6 +59,15 @@ internal class Camera2LensCaptureController(
     @Volatile private var photoFilter: FilmFilter = FilmFilter.NATURAL
     @Volatile private var photoAdjustments: FilmLookAdjustments = FilmLookAdjustments()
     @Volatile private var saveOriginalPhoto: Boolean = false
+    @Volatile private var videoFilter: FilmFilter = FilmFilter.NATURAL
+    @Volatile private var videoAdjustments: FilmLookAdjustments = FilmLookAdjustments()
+    @Volatile private var saveOriginalVideo: Boolean = false
+
+    fun setVideoGrade(filter: FilmFilter, adjustments: FilmLookAdjustments, saveOriginal: Boolean) {
+        videoFilter = filter
+        videoAdjustments = adjustments
+        saveOriginalVideo = saveOriginal
+    }
 
     fun setPhotoGrade(filter: FilmFilter, adjustments: FilmLookAdjustments, saveOriginal: Boolean) {
         photoFilter = filter
@@ -551,10 +560,17 @@ internal class Camera2LensCaptureController(
                 runCatching { currentRecorder?.reset(); currentRecorder?.release() }
             }
             if (file != null && file.exists() && file.length() > 0L) {
-                val saved = saveVideo(file, selectedId ?: "camera", activeVlogMode)
-                file.delete()
-                if (saved) onVideoSaved(true, "Video saved to DCIM/Izzy Cam")
-                else onVideoSaved(false, "Could not save video to DCIM/Izzy Cam")
+                val originalCopy = if (saveOriginalVideo) {
+                    File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) }
+                } else null
+                processRecordedVideoFile(context, file, videoFilter, videoAdjustments) { graded, gradeMessage ->
+                    val saved = saveVideo(file, selectedId ?: "camera", activeVlogMode)
+                    val originalSaved = originalCopy?.let { saveVideo(it, selectedId ?: "camera", activeVlogMode) } ?: true
+                    file.delete()
+                    originalCopy?.delete()
+                    if (saved && originalSaved) onVideoSaved(true, if (originalCopy != null) "Graded video and original saved to DCIM/Izzy Cam" else "Graded video saved to DCIM/Izzy Cam")
+                    else onVideoSaved(false, if (!graded) gradeMessage else "Could not save video to DCIM/Izzy Cam")
+                }
             }
             onRecordingState(false)
             val camera = device
