@@ -351,8 +351,9 @@ internal class Camera2LensCaptureController(
             val camera = device
             val activeSession = session
             val jpeg = reader?.surface
+            val preview = previewSurface
             val id = selectedId
-            if (camera == null || activeSession == null || jpeg == null || id == null || activeVideo) {
+            if (camera == null || activeSession == null || jpeg == null || preview == null || id == null || activeVideo) {
                 onComplete(false)
                 return@post
             }
@@ -373,6 +374,7 @@ internal class Camera2LensCaptureController(
             }
             try {
                 val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                    addTarget(preview)
                     addTarget(jpeg)
                     set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                     applyManualControls(this, id)
