@@ -1698,9 +1698,11 @@ fun VwfndrVueCameraApp() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
                 setPhysicalCameraId(currentLens.physicalCameraId)
             }
+            // Front-facing modules generally do not have OIS. Do not force an
+            // unsupported optical-stabilization request on their still-capture path.
             setCaptureRequestOption(
                 CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                if (!currentLens.isFront && stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
                 else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
             )
         }
