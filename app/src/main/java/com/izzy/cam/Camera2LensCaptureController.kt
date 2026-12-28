@@ -619,11 +619,12 @@ internal class Camera2LensCaptureController(
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
             }
-            val gradedBytes = gradeJpegBytes(bytes, photoFilter, photoAdjustments)
+            // Preserve Camera2's original JPEG, including its device-specific orientation and metadata.
+            val gradedBytes = bytes
             uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("MediaStore insert failed")
             context.contentResolver.openOutputStream(uri)?.use { it.write(gradedBytes) }
-                ?: throw IllegalStateException("Could not write graded JPEG")
+                ?: throw IllegalStateException("Could not write camera JPEG")
             if (saveOriginalPhoto) {
                 val originalValues = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name.removeSuffix(".jpg") + "_ORIGINAL.jpg")
@@ -645,7 +646,7 @@ internal class Camera2LensCaptureController(
                 val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                 context.contentResolver.update(uri, ready, null, null)
             }
-            onPhotoSaved(true, "Saved graded Camera2 ID $id photo")
+            onPhotoSaved(true, "Saved original Camera2 ID $id photo")
         } catch (error: Exception) {
             uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
             onPhotoSaved(false, "JPEG save failed: ${error.message}")
