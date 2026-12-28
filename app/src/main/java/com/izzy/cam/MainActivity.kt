@@ -3531,8 +3531,8 @@ private fun DiagnosticsVisibilityIcon(visible: Boolean) {
     Canvas(Modifier.size(width = 28.dp, height = 22.dp)) {
         val eye = Path().apply {
             moveTo(size.width * 0.08f, size.height * 0.5f)
-            quadraticTo(size.width * 0.5f, -size.height * 0.02f, size.width * 0.92f, size.height * 0.5f)
-            quadraticTo(size.width * 0.5f, size.height * 1.02f, size.width * 0.08f, size.height * 0.5f)
+            cubicTo(size.width * 0.25f, size.height * 0.12f, size.width * 0.75f, size.height * 0.12f, size.width * 0.92f, size.height * 0.5f)
+            cubicTo(size.width * 0.75f, size.height * 0.88f, size.width * 0.25f, size.height * 0.88f, size.width * 0.08f, size.height * 0.5f)
             close()
         }
         drawPath(eye, color = if (visible) NeonLime else TextDim, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()))
