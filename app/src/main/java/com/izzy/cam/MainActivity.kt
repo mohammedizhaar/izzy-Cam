@@ -998,6 +998,8 @@ fun VwfndrVueCameraApp() {
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
+    var recordingMode by remember { mutableStateOf(lensPreferences.getString("recording_mode", "VLOG") ?: "VLOG") }
+    LaunchedEffect(recordingMode) { lensPreferences.edit().putString("recording_mode", recordingMode).apply() }
     var stabilizationMode by remember { mutableStateOf("OFF") }
     var orientationLock by remember { mutableStateOf(lensPreferences.getString("orientation_lock", "AUTO") ?: "AUTO") }
     LaunchedEffect(orientationLock) { lensPreferences.edit().putString("orientation_lock", orientationLock).apply() }
@@ -1186,7 +1188,7 @@ fun VwfndrVueCameraApp() {
                     else -> physicalOrientationDegrees
                 }
                 clipProgress = 0f
-                camera2Controller.startVideo(currentFps, is1080p, deviceOrientation)
+                camera2Controller.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
             }
             return
         }
@@ -1194,13 +1196,14 @@ fun VwfndrVueCameraApp() {
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
         val legacyDir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            "Izzy Cam"
+            if (recordingMode == "VLOG") "Izzy Cam/VLOG" else "Izzy Cam"
         ).apply { if (!exists()) mkdirs() }
+        val relativeVideoPath = if (recordingMode == "VLOG") "DCIM/Izzy Cam/VLOG" else "DCIM/Izzy Cam"
         val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
+                put(MediaStore.Video.Media.RELATIVE_PATH, relativeVideoPath)
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val mediaStoreOptions = MediaStoreOutputOptions.Builder(
@@ -1231,7 +1234,7 @@ fun VwfndrVueCameraApp() {
                                 context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
                             )
                         }
-                        Toast.makeText(context, "Clip saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, if (recordingMode == "VLOG") "VLOG clip saved" else "Video saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
                     }
@@ -1328,8 +1331,8 @@ fun VwfndrVueCameraApp() {
         activeRecording = null
     }
 
-    LaunchedEffect(isRecording, currentClipSec) {
-        if (isRecording && currentClipSec > 0) {
+    LaunchedEffect(isRecording, currentClipSec, recordingMode) {
+        if (isRecording && recordingMode == "VLOG" && currentClipSec > 0) {
             val totalMs = currentClipSec * 1000L
             val stepMs = 40L
             var elapsed = 0L
@@ -2017,7 +2020,19 @@ fun VwfndrVueCameraApp() {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     )
-                    repeat(2) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+                    VwfndrGridCell(
+                        Modifier.weight(1f),
+                        "RECORD MODE",
+                        recordingMode,
+                        recordingMode == "VLOG",
+                        false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            if (!isRecording) recordingMode = if (recordingMode == "VLOG") "NORMAL" else "VLOG"
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
+                    Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface))
                 }
             }
         }
