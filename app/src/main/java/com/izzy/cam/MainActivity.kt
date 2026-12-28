@@ -1281,6 +1281,7 @@ fun VwfndrVueCameraApp() {
                 else -> physicalOrientationDegrees
             }
             clipProgress = 0f
+            camera2Controller.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
             camera2Controller.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
             return
         }
@@ -1334,21 +1335,29 @@ fun VwfndrVueCameraApp() {
                         }
                         if (!event.hasError()) {
                             val savedUri = event.outputResults.outputUri
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
-                                val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-                                context.contentResolver.update(savedUri, ready, null, null)
-                            } else if (savedUri != Uri.EMPTY) {
-                                MediaScannerConnection.scanFile(
-                                    context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
-                                )
+                            if (savedUri != Uri.EMPTY) {
+                                processRecordedVideoUri(
+                                    context, savedUri, activeFilter, activeFilmAdjustments, saveOriginalToo
+                                ) { graded, message ->
+                                    if (!graded) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                    if (savedUri.scheme == "file") {
+                                        MediaScannerConnection.scanFile(context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null)
+                                    }
+                                    if (resumeAfterLensSwitch) {
+                                        resumeAfterLensSwitch = false
+                                        startClipRecording(videoCapture)
+                                    }
+                                }
+                            } else if (resumeAfterLensSwitch) {
+                                resumeAfterLensSwitch = false
+                                startClipRecording(videoCapture)
                             }
-                            // Successful video saves stay visually quiet.
                         } else {
                             Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
-                        }
-                        if (resumeAfterLensSwitch) {
-                            resumeAfterLensSwitch = false
-                            startClipRecording(videoCapture)
+                            if (resumeAfterLensSwitch) {
+                                resumeAfterLensSwitch = false
+                                startClipRecording(videoCapture)
+                            }
                         }
                     }
                 }
