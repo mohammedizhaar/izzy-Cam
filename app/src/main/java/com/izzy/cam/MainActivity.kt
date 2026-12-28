@@ -3110,7 +3110,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                     columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 9.dp, end = 9.dp, top = 2.dp, bottom = 14.dp),
-                    horizontalItemSpacing = 9.dp,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalItemSpacing = 9.dp
                 ) {
                     itemsIndexed(
