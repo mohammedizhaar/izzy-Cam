@@ -1477,36 +1477,6 @@ fun VwfndrVueCameraApp() {
         activeRecording = null
     }
 
-    val latestVolumeUpAction by rememberUpdatedState<() -> Unit> {
-        if (isTimelapseRecording) {
-            stopTimelapse()
-        } else if (timelapseMode != "OFF") {
-            startTimelapse()
-        } else if (isPhotoMode) {
-            if (!isCapturingPhoto && !isExporting) captureStillPhoto()
-        } else if (isRecording) {
-            resumeAfterLensSwitch = false
-            stopClipRecording()
-        } else if (!isStartingVideo && !isExporting) {
-            startClipRecording(videoCapture)
-        }
-    }
-    val latestVolumeUpAvailable by rememberUpdatedState(
-        !showGallery && !showMoments && !showSettingsPage && !showVueEditor && !isExporting
-    )
-    DisposableEffect(context) {
-        val activity = context as? MainActivity
-        activity?.volumeUpShutterAction = {
-            if (latestVolumeUpAvailable) {
-                latestVolumeUpAction()
-                true
-            } else false
-        }
-        onDispose {
-            activity?.volumeUpShutterAction = null
-        }
-    }
-
     suspend fun captureTimelapseFrame(file: File): Boolean {
         val completed = CompletableDeferred<Boolean>()
         if (selectedCamera2LensId != null) {
@@ -1599,6 +1569,37 @@ fun VwfndrVueCameraApp() {
     fun stopTimelapse() {
         isTimelapseRecording = false
     }
+
+    val latestVolumeUpAction by rememberUpdatedState<() -> Unit> {
+        if (isTimelapseRecording) {
+            stopTimelapse()
+        } else if (timelapseMode != "OFF") {
+            startTimelapse()
+        } else if (isPhotoMode) {
+            if (!isCapturingPhoto && !isExporting) captureStillPhoto()
+        } else if (isRecording) {
+            resumeAfterLensSwitch = false
+            stopClipRecording()
+        } else if (!isStartingVideo && !isExporting) {
+            startClipRecording(videoCapture)
+        }
+    }
+    val latestVolumeUpAvailable by rememberUpdatedState(
+        !showGallery && !showMoments && !showSettingsPage && !showVueEditor && !isExporting
+    )
+    DisposableEffect(context) {
+        val activity = context as? MainActivity
+        activity?.volumeUpShutterAction = {
+            if (latestVolumeUpAvailable) {
+                latestVolumeUpAction()
+                true
+            } else false
+        }
+        onDispose {
+            activity?.volumeUpShutterAction = null
+        }
+    }
+
 
     LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording, timelapseMode) {
         if (isRecording && !isTimelapseRecording && timelapseMode == "OFF" && recordingMode == "VLOG" && currentClipSec > 0) {
