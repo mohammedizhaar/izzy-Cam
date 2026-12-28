@@ -1552,7 +1552,7 @@ fun VwfndrVueCameraApp() {
                 isExporting = true
                 val output = File(context.cacheDir, "izzy_timelapse_${System.currentTimeMillis()}.mp4")
                 val rendered = CompletableDeferred<Pair<Boolean, String?>>()
-                renderTimelapseFrames(context, timelapseFrames.toList(), output) { ok, error ->
+                renderTimelapseFrames(context, timelapseFrames.toList(), output, activeFilter, activeFilmAdjustments) { ok, error ->
                     rendered.complete(ok to error)
                 }
                 val (renderedOk, renderError) = rendered.await()
@@ -2663,6 +2663,8 @@ private fun renderTimelapseFrames(
     context: Context,
     frames: List<File>,
     outputFile: File,
+    filter: FilmFilter = FilmFilter.NATURAL,
+    adjustments: FilmLookAdjustments = FilmLookAdjustments(),
     onComplete: (Boolean, String?) -> Unit
 ) {
     try {
@@ -2674,7 +2676,7 @@ private fun renderTimelapseFrames(
             EditedMediaItem.Builder(image)
                 .setDurationUs(41_666L)
                 .setFrameRate(24)
-                .setEffects(Effects(emptyList(), listOf(
+                 .setEffects(Effects(emptyList(), createFilmVideoEffects(filter, adjustments) + listOf(
                     Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
                 )))
                 .build()
