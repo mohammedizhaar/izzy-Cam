@@ -1003,7 +1003,12 @@ fun VwfndrVueCameraApp() {
         .ifEmpty { allLensOptions.take(1) }
     var lensIdx by remember { mutableIntStateOf(0) }
 
-    var activeFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
+    var activeFilter by remember {
+        mutableStateOf(runCatching { FilmFilter.valueOf(lensPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name) }.getOrDefault(FilmFilter.NATURAL))
+    }
+    LaunchedEffect(activeFilter) {
+        lensPreferences.edit().putString("active_film_filter", activeFilter.name).apply()
+    }
     var filmAdjustmentsByFilter by remember {
         mutableStateOf(runCatching {
             val stored = JSONObject(lensPreferences.getString("film_look_adjustments", "{}") ?: "{}")
