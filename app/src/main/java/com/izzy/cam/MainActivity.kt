@@ -3102,7 +3102,7 @@ fun CameraSettingsPage(
     onClose: () -> Unit
 ) {
     var showCameraDiagnostics by remember { mutableStateOf(false) }
-    var customIntervalText by remember(customTimelapseIntervalSec) {
+    var customIntervalText by remember {
         mutableStateOf(String.format(Locale.US, "%.1f", customTimelapseIntervalSec))
     }
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
