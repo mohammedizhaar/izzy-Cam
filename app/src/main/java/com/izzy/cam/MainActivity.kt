@@ -2833,8 +2833,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     Text("Moments", color = NeonLime, fontSize = 34.sp, fontWeight = FontWeight.Light)
                     Text(todayLabel.uppercase(), color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("CAMERA  ✕", color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onClose() }.padding(8.dp))
+                CameraReturnIcon(onClick = onClose)
             }
 
             Box(
@@ -3093,13 +3092,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                         letterSpacing = 1.1.sp
                     )
                 }
-                Text(
-                    "CAMERA  ✕",
-                    color = NeonLime,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onClose() }.padding(9.dp)
-                )
+                CameraReturnIcon(onClick = onClose)
             }
             if (media.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -3174,6 +3167,22 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                     Text("✕", color = TextBright, fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CameraReturnIcon(onClick: () -> Unit) {
+    Box(Modifier.size(42.dp).clip(CircleShape).background(CellSurface).clickable { onClick() }.padding(9.dp),
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawRoundRect(NeonLime, Offset(w * 0.08f, h * 0.25f), androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.62f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            drawRoundRect(NeonLime, Offset(w * 0.28f, h * 0.12f), androidx.compose.ui.geometry.Size(w * 0.25f, h * 0.16f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+            drawCircle(NeonLime, w * 0.16f, Offset(w * 0.5f, h * 0.56f), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
         }
     }
 }
