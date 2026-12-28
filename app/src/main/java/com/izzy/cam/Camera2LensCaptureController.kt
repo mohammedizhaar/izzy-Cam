@@ -56,6 +56,16 @@ internal class Camera2LensCaptureController(
     private var activeVideo = false
     private var activeVlogMode = true
     @Volatile private var pendingFrameCallback: ((ByteArray?) -> Unit)? = null
+    @Volatile private var photoFilter: FilmFilter = FilmFilter.NATURAL
+    @Volatile private var photoAdjustments: FilmLookAdjustments = FilmLookAdjustments()
+    @Volatile private var saveOriginalPhoto: Boolean = false
+
+    fun setPhotoGrade(filter: FilmFilter, adjustments: FilmLookAdjustments, saveOriginal: Boolean) {
+        photoFilter = filter
+        photoAdjustments = adjustments
+        saveOriginalPhoto = saveOriginal
+    }
+
     private var released = false
 
     fun setStabilizationMode(mode: String) {
@@ -593,15 +603,33 @@ internal class Camera2LensCaptureController(
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
             }
+            val gradedBytes = gradeJpegBytes(bytes, photoFilter, photoAdjustments)
             uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("MediaStore insert failed")
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: throw IllegalStateException("Could not write JPEG")
+            context.contentResolver.openOutputStream(uri)?.use { it.write(gradedBytes) }
+                ?: throw IllegalStateException("Could not write graded JPEG")
+            if (saveOriginalPhoto) {
+                val originalValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name.removeSuffix(".jpg") + "_ORIGINAL.jpg")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Izzy Cam")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                }
+                val originalUri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, originalValues)
+                    ?: throw IllegalStateException("Could not create original photo")
+                context.contentResolver.openOutputStream(originalUri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Could not write original photo")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    context.contentResolver.update(originalUri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                 context.contentResolver.update(uri, ready, null, null)
             }
-            onPhotoSaved(true, "Saved Camera2 ID $id photo")
+            onPhotoSaved(true, "Saved graded Camera2 ID $id photo")
         } catch (error: Exception) {
             uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
             onPhotoSaved(false, "JPEG save failed: ${error.message}")
