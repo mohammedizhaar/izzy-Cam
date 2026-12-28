@@ -1434,8 +1434,8 @@ fun VwfndrVueCameraApp() {
         isTimelapseRecording = false
     }
 
-    LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording) {
-        if (isRecording && !isTimelapseRecording && recordingMode == "VLOG" && currentClipSec > 0) {
+    LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording, timelapseMode) {
+        if (isRecording && !isTimelapseRecording && timelapseMode == "OFF" && recordingMode == "VLOG" && currentClipSec > 0) {
             val totalMs = currentClipSec * 1000L
             val stepMs = 40L
             var elapsed = 0L
