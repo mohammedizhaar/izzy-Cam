@@ -11,11 +11,14 @@ import android.view.View
  * Preview-only color grading. Deliberately does not touch camera requests,
  * ImageCapture, MediaRecorder, VideoCapture, or Camera2 capture sessions.
  */
-internal fun applyFilmLookToPreview(view: View, look: FilmFilter) {
-    val colorFilter = ColorMatrixColorFilter(ColorMatrix(look.matrix4x5.copyOf()))
+internal fun applyFilmLookToPreview(view: View, look: FilmFilter, adjustments: FilmLookAdjustments = FilmLookAdjustments()) {
+    val colorFilter = ColorMatrixColorFilter(filmLookColorMatrix(look, adjustments))
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         view.setLayerType(View.LAYER_TYPE_NONE, null)
-        view.setRenderEffect(RenderEffect.createColorFilterEffect(colorFilter))
+        val colorEffect = RenderEffect.createColorFilterEffect(colorFilter)
+        view.setRenderEffect(if (adjustments.blur > 0.01f) {
+            RenderEffect.createBlurEffect(adjustments.blur * 8f, adjustments.blur * 8f, android.graphics.Shader.TileMode.CLAMP, colorEffect)
+        } else colorEffect)
     } else {
         // Hardware-layer paint keeps the preview grade available on API 26–30.
         view.setLayerType(
