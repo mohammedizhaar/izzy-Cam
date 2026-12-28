@@ -54,6 +54,7 @@ internal class Camera2LensCaptureController(
     @Volatile private var manualFps: Int = 24
     @Volatile private var manualPhotoMode: Boolean = false
     private var activeVideo = false
+    private var activeVlogMode = true
     @Volatile private var pendingFrameCallback: ((ByteArray?) -> Unit)? = null
     private var released = false
 
@@ -457,6 +458,7 @@ internal class Camera2LensCaptureController(
                             session = configured
                             recorder = mediaRecorder
                             recordingFile = temp
+                            activeVlogMode = vlogMode
                             activeVideo = true
                             onRecordingState(true)
                             onStatus("RECORDING • CAMERA2 ID $id • ${size.width}×${size.height} • ${selectedAspect} • ${chosenFps}FPS • rotation ${orientationHint}°")
@@ -503,7 +505,7 @@ internal class Camera2LensCaptureController(
                 runCatching { currentRecorder?.reset(); currentRecorder?.release() }
             }
             if (file != null && file.exists() && file.length() > 0L) {
-                val saved = saveVideo(file, selectedId ?: "camera", vlogMode)
+                val saved = saveVideo(file, selectedId ?: "camera", activeVlogMode)
                 file.delete()
                 if (saved) onVideoSaved(true, "Video saved to DCIM/Izzy Cam")
                 else onVideoSaved(false, "Could not save video to DCIM/Izzy Cam")
