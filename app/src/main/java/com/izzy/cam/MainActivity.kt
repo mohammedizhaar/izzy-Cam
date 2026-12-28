@@ -3478,6 +3478,7 @@ fun CameraSettingsPage(
     onClose: () -> Unit
 ) {
     var showCameraDiagnostics by remember { mutableStateOf(false) }
+    var showFilmLookEditor by remember { mutableStateOf(false) }
     var customIntervalText by remember {
         mutableStateOf(String.format(Locale.US, "%.1f", customTimelapseIntervalSec))
     }
@@ -3497,8 +3498,26 @@ fun CameraSettingsPage(
                     }
                 }
             }
-            Text("FILM LOOK EDITOR", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            FilmLookEditor(selectedFilter, onSelectedFilter, filmAdjustments, onFilmAdjustments)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
+                    .clickable { showFilmLookEditor = !showFilmLookEditor }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("FILM LOOK EDITOR", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(if (showFilmLookEditor) "TAP TO HIDE FILTER CONTROLS" else "TAP TO SHOW FILTER CONTROLS", color = TextDim, fontSize = 9.sp)
+                }
+                DiagnosticsVisibilityIcon(visible = showFilmLookEditor)
+            }
+            AnimatedVisibility(
+                visible = showFilmLookEditor,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                FilmLookEditor(selectedFilter, onSelectedFilter, filmAdjustments, onFilmAdjustments)
+            }
             SettingsChoiceRow("Save original too", if (saveOriginalToo) "ON" else "OFF", "OFF BY DEFAULT • KEEP AN UNGRADED COPY") { onSaveOriginalToo(!saveOriginalToo) }
             Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("resolution", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }
