@@ -2778,6 +2778,7 @@ fun CameraSettingsPage(
     onOpenEditor: () -> Unit,
     onClose: () -> Unit
 ) {
+    var showCameraDiagnostics by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -2801,222 +2802,237 @@ fun CameraSettingsPage(
             SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
-            Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Independent read-only inventories. Camera1 entries are legacy indices; CameraX entries are the IDs CameraX can bind. Neither diagnostic changes the active camera session.", color = TextDim, fontSize = 10.sp)
-            Text("CAMERA1 LEGACY • ${legacyInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            if (legacyInventory.isEmpty()) {
-                Text("Camera1 returned no legacy camera indices (or the legacy API is unavailable).", color = TextDim, fontSize = 10.sp)
-            } else {
-                legacyInventory.forEach { legacy ->
-                    Text("Index ${legacy.index}  •  ${legacy.facing}  •  orientation ${legacy.orientationDegrees}°", color = TextBright, fontSize = 11.sp)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
+                    .clickable { showCameraDiagnostics = !showCameraDiagnostics }.padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(if (showCameraDiagnostics) "TAP TO HIDE DIAGNOSTICS" else "TAP TO SHOW DIAGNOSTICS", color = TextDim, fontSize = 9.sp)
                 }
+                DiagnosticsVisibilityIcon(visible = showCameraDiagnostics)
             }
-            Text("CAMERAX AVAILABLE CAMERAS • ${cameraXInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            if (cameraXInventory.isEmpty()) {
-                Text("CameraX inventory not available yet, or CameraX reported no bindable cameras.", color = TextDim, fontSize = 10.sp)
-            } else {
-                cameraXInventory.forEach { cameraId ->
-                    Text("CameraX ID: $cameraId", color = TextBright, fontSize = 11.sp)
-                }
-            }
-            Text("CAMERAX PHYSICAL CAMERA DIAGNOSTICS • ${cameraXPhysicalInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Read-only physical CameraInfo returned by CameraX 1.4+. No camera is opened and the active preview is not rebound.", color = TextDim, fontSize = 10.sp)
-            if (cameraXPhysicalInventory.isEmpty()) {
-                Text("CameraX physical-camera query has not returned results.", color = TextDim, fontSize = 10.sp)
-            } else {
-                cameraXPhysicalInventory.forEach { physical ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .background(CellSurface).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            if (physical.physicalCameraId == null) "PARENT ${physical.parentCameraId} • NO PHYSICAL CHILDREN RETURNED"
-                            else "PHYSICAL ${physical.physicalCameraId} • PARENT ${physical.parentCameraId}",
-                            color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                        )
-                        Text("Logical multi-camera supported: ${physical.logicalMultiCameraSupported} • Facing: ${physical.facing}", color = TextDim, fontSize = 9.sp)
-                        Text("Focal lengths: ${physical.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"} • Min focus: ${physical.minimumFocusDistance?.toString() ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
-                        Text("Pixels: ${physical.pixelWidth?.let { "${it}×${physical.pixelHeight}" } ?: "Not reported"} • Sensor: ${physical.sensorWidthMm?.let { "${it}×${physical.sensorHeightMm} mm" } ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
+            if (showCameraDiagnostics) {
+                Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Independent read-only inventories. Camera1 entries are legacy indices; CameraX entries are the IDs CameraX can bind. Neither diagnostic changes the active camera session.", color = TextDim, fontSize = 10.sp)
+                Text("CAMERA1 LEGACY • ${legacyInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (legacyInventory.isEmpty()) {
+                    Text("Camera1 returned no legacy camera indices (or the legacy API is unavailable).", color = TextDim, fontSize = 10.sp)
+                } else {
+                    legacyInventory.forEach { legacy ->
+                        Text("Index ${legacy.index}  •  ${legacy.facing}  •  orientation ${legacy.orientationDegrees}°", color = TextBright, fontSize = 11.sp)
                     }
                 }
-            }
-            Text("CAMERA2 DISCOVERY EXPERIMENT • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. Discovered standalone lenses can be selected from the main viewfinder.",
-                color = TextDim, fontSize = 10.sp
-            )
-            SettingsChoiceRow(
-                "rescan Camera2 inventory",
-                "${camera2DiscoveryReport.advertisedCameraIds.size} ADVERTISED • ${camera2DiscoveryReport.physicalChildIds.size} PHYSICAL",
-                "RUN READ-ONLY SCAN",
-                onRescanCamera2
-            )
-            if (camera2DiscoveryReport.entries.isEmpty()) {
-                Text("No Camera2 characteristics were returned.", color = TextDim, fontSize = 10.sp)
-            } else {
-                camera2DiscoveryReport.entries.forEach { entry ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .background(CellSurface).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (
-                            entry.facing == CameraCharacteristics.LENS_FACING_BACK &&
-                            entry.metadataAvailable
+                Text("CAMERAX AVAILABLE CAMERAS • ${cameraXInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (cameraXInventory.isEmpty()) {
+                    Text("CameraX inventory not available yet, or CameraX reported no bindable cameras.", color = TextDim, fontSize = 10.sp)
+                } else {
+                    cameraXInventory.forEach { cameraId ->
+                        Text("CameraX ID: $cameraId", color = TextBright, fontSize = 11.sp)
+                    }
+                }
+                Text("CAMERAX PHYSICAL CAMERA DIAGNOSTICS • ${cameraXPhysicalInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Read-only physical CameraInfo returned by CameraX 1.4+. No camera is opened and the active preview is not rebound.", color = TextDim, fontSize = 10.sp)
+                if (cameraXPhysicalInventory.isEmpty()) {
+                    Text("CameraX physical-camera query has not returned results.", color = TextDim, fontSize = 10.sp)
+                } else {
+                    cameraXPhysicalInventory.forEach { physical ->
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .background(CellSurface).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val lensNameKey = "camera2:${entry.cameraId}"
-                            val customLensName = lensNames[lensNameKey].orEmpty()
-                            BasicTextField(
-                                value = customLensName,
-                                onValueChange = { onLensNameChange(lensNameKey, it) },
-                                singleLine = true,
-                                textStyle = TextStyle(color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                                decorationBox = { inner ->
-                                    if (customLensName.isBlank()) {
-                                        Text(
-                                            "${camera2LensDisplayLabel(entry)} • ID ${entry.cameraId} • tap to rename",
-                                            color = TextDim,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                    inner()
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
                             Text(
-                                "${entry.discoverySource} • ID ${entry.cameraId}" +
-                                    (entry.parentLogicalId?.let { " • PARENT $it" } ?: ""),
+                                if (physical.physicalCameraId == null) "PARENT ${physical.parentCameraId} • NO PHYSICAL CHILDREN RETURNED"
+                                else "PHYSICAL ${physical.physicalCameraId} • PARENT ${physical.parentCameraId}",
                                 color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
                             )
-                        }
-                        Text(
-                            "Facing: ${cameraFacingLabel(entry.facing)} • Hardware: ${cameraHardwareLevelLabel(entry.hardwareLevel)} • Metadata: ${if (entry.metadataAvailable) "available" else "unavailable"}",
-                            color = TextDim, fontSize = 9.sp
-                        )
-                        Text(
-                            "Focal: ${entry.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"} • Min focus: ${entry.minimumFocusDistance?.toString() ?: "Not reported"}",
-                            color = TextDim, fontSize = 9.sp
-                        )
-                        Text(
-                            "Sensor: ${entry.sensorWidthMm?.let { "${it}×${entry.sensorHeightMm} mm" } ?: "Not reported"} • Pixels: ${entry.pixelWidth?.let { "${it}×${entry.pixelHeight}" } ?: "Not reported"} • Active: ${entry.activeArrayWidth?.let { "${it}×${entry.activeArrayHeight}" } ?: "Not reported"}",
-                            color = TextDim, fontSize = 9.sp
-                        )
-                        Text(
-                            "AF modes: ${entry.autofocusModes.joinToString().ifBlank { "Not reported" }} • Max zoom: ${entry.maxDigitalZoom ?: "Not reported"} • Zoom ratio: ${entry.zoomRatioRange ?: "Not reported"}",
-                            color = TextDim, fontSize = 9.sp
-                        )
-                        Text("Capabilities: ${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 9.sp)
-                        Row(Modifier.fillMaxWidth().clickable { onToggleCamera2Id(entry.cameraId) }.padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Independent control • ID ${entry.cameraId}", color = TextBright, fontSize = 10.sp)
-                            Text(if (entry.cameraId in disabledCamera2Ids) "DISABLED" else "ENABLED", color = if (entry.cameraId in disabledCamera2Ids) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("Logical multi-camera supported: ${physical.logicalMultiCameraSupported} • Facing: ${physical.facing}", color = TextDim, fontSize = 9.sp)
+                            Text("Focal lengths: ${physical.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"} • Min focus: ${physical.minimumFocusDistance?.toString() ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
+                            Text("Pixels: ${physical.pixelWidth?.let { "${it}×${physical.pixelHeight}" } ?: "Not reported"} • Sensor: ${physical.sensorWidthMm?.let { "${it}×${physical.sensorHeightMm} mm" } ?: "Not reported"}", color = TextDim, fontSize = 9.sp)
                         }
                     }
                 }
-            }
-            Text(
-                "CANDIDATE ID PROBES • ${camera2DiscoveryReport.probeAttempts.count { it.accepted }} ACCEPTED / ${camera2DiscoveryReport.probeAttempts.count { !it.accepted }} REJECTED",
-                color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold
-            )
-            Text(
-                "A rejected candidate only means CameraService did not return characteristics for that ID; it does not prove the physical sensor is absent.",
-                color = TextDim, fontSize = 9.sp
-            )
-            camera2DiscoveryReport.probeAttempts.forEach { attempt ->
+                Text("CAMERA2 DISCOVERY EXPERIMENT • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "${if (attempt.accepted) "ACCEPTED" else "REJECTED"} • ID ${attempt.cameraId} • ${attempt.detail}",
-                    color = if (attempt.accepted) TextBright else TextDim, fontSize = 9.sp
+                    "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. Discovered standalone lenses can be selected from the main viewfinder.",
+                    color = TextDim, fontSize = 10.sp
                 )
-            }
-            Text("CAMERA HARDWARE INVENTORY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "${hardwareInventory.size} entries reported by Android. Logical camera IDs and physical sensor IDs are shown separately; nothing is filtered by lens type.",
-                color = TextDim, fontSize = 10.sp
-            )
-            hardwareInventory.forEach { sensor ->
-                val customName = sensorNames[sensor.key].orEmpty()
-                val fallbackName = if (sensor.physicalCameraId == null) "Camera ${sensor.parentCameraId}" else "Physical sensor ${sensor.physicalCameraId}"
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                        .background(CellSurface).padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    BasicTextField(
-                        value = customName,
-                        onValueChange = { onSensorNameChange(sensor.key, it) },
-                        singleLine = true,
-                        textStyle = TextStyle(color = TextBright, fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                        decorationBox = { inner ->
-                            if (customName.isBlank()) Text(fallbackName + " • tap to name", color = TextDim, fontSize = 14.sp)
-                            inner()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        if (sensor.physicalCameraId == null) "LOGICAL / OPENABLE CAMERA  •  ID ${sensor.parentCameraId}"
-                        else "PHYSICAL SENSOR  •  PARENT ${sensor.parentCameraId}  •  ID ${sensor.physicalCameraId}",
-                        color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Facing: ${cameraFacingLabel(sensor.facing)}  •  Hardware: ${cameraHardwareLevelLabel(sensor.hardwareLevel)}",
-                        color = TextDim, fontSize = 9.sp
-                    )
-                    Text(
-                        "Focal: ${sensor.focalLengths.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"}  •  Min focus: ${sensor.minimumFocusDistance?.let { "${it} diopters" } ?: "Not reported"}",
-                        color = TextDim, fontSize = 9.sp
-                    )
-                    Text(
-                        "Sensor: ${sensor.sensorWidthMm?.let { "${it}mm" } ?: "?"} × ${sensor.sensorHeightMm?.let { "${it}mm" } ?: "?"}  •  Pixels: ${sensor.pixelWidth?.let { "${it}×${sensor.pixelHeight}" } ?: "Not reported"}",
-                        color = TextDim, fontSize = 9.sp
-                    )
-                    Text("Flash: ${sensor.flashAvailable?.toString() ?: "Not reported"}  •  ${sensor.metadataSource}", color = TextDim, fontSize = 9.sp)
-                    Text("Capabilities: ${cameraCapabilityLabels(sensor.capabilities)}", color = TextDim, fontSize = 9.sp)
-                }
-            }
-            Text("CAMERA LENS CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("These are the current viewfinder choices. Tap to hide or restore a choice; the raw hardware inventory above is never filtered.", color = TextDim, fontSize = 10.sp)
-            allLenses.forEach { lens ->
-                val key = lensPreferenceKey(lens)
-                val disabled = key in disabledLensKeys
-                val automaticName = if (lens.isFront) "FRONT • ${lens.mmLabel}" else "${lens.subLabel} • ${lens.mmLabel}"
-                val customName = lensNames[key].orEmpty()
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                        .background(CellSurface).padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    BasicTextField(
-                        value = customName,
-                        onValueChange = { onLensNameChange(key, it) },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = if (disabled) TextDim else TextBright,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        decorationBox = { inner ->
-                            if (customName.isBlank()) {
-                                Text(automaticName + " • tap to name", color = TextDim, fontSize = 13.sp)
+                SettingsChoiceRow(
+                    "rescan Camera2 inventory",
+                    "${camera2DiscoveryReport.advertisedCameraIds.size} ADVERTISED • ${camera2DiscoveryReport.physicalChildIds.size} PHYSICAL",
+                    "RUN READ-ONLY SCAN",
+                    onRescanCamera2
+                )
+                if (camera2DiscoveryReport.entries.isEmpty()) {
+                    Text("No Camera2 characteristics were returned.", color = TextDim, fontSize = 10.sp)
+                } else {
+                    camera2DiscoveryReport.entries.forEach { entry ->
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .background(CellSurface).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (
+                                entry.facing == CameraCharacteristics.LENS_FACING_BACK &&
+                                entry.metadataAvailable
+                            ) {
+                                val lensNameKey = "camera2:${entry.cameraId}"
+                                val customLensName = lensNames[lensNameKey].orEmpty()
+                                BasicTextField(
+                                    value = customLensName,
+                                    onValueChange = { onLensNameChange(lensNameKey, it) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                    decorationBox = { inner ->
+                                        if (customLensName.isBlank()) {
+                                            Text(
+                                                "${camera2LensDisplayLabel(entry)} • ID ${entry.cameraId} • tap to rename",
+                                                color = TextDim,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                        inner()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                Text(
+                                    "${entry.discoverySource} • ID ${entry.cameraId}" +
+                                        (entry.parentLogicalId?.let { " • PARENT $it" } ?: ""),
+                                    color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                )
                             }
-                            inner()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            if (!disabled && allLenses.count { lensPreferenceKey(it) !in disabledLensKeys } <= 1) return@clickable
-                            onToggleLens(lens)
-                        }.padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("ID ${lens.physicalCameraId ?: lens.cameraId}", color = TextDim, fontSize = 9.sp)
-                        Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Facing: ${cameraFacingLabel(entry.facing)} • Hardware: ${cameraHardwareLevelLabel(entry.hardwareLevel)} • Metadata: ${if (entry.metadataAvailable) "available" else "unavailable"}",
+                                color = TextDim, fontSize = 9.sp
+                            )
+                            Text(
+                                "Focal: ${entry.focalLengthsMm.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"} • Min focus: ${entry.minimumFocusDistance?.toString() ?: "Not reported"}",
+                                color = TextDim, fontSize = 9.sp
+                            )
+                            Text(
+                                "Sensor: ${entry.sensorWidthMm?.let { "${it}×${entry.sensorHeightMm} mm" } ?: "Not reported"} • Pixels: ${entry.pixelWidth?.let { "${it}×${entry.pixelHeight}" } ?: "Not reported"} • Active: ${entry.activeArrayWidth?.let { "${it}×${entry.activeArrayHeight}" } ?: "Not reported"}",
+                                color = TextDim, fontSize = 9.sp
+                            )
+                            Text(
+                                "AF modes: ${entry.autofocusModes.joinToString().ifBlank { "Not reported" }} • Max zoom: ${entry.maxDigitalZoom ?: "Not reported"} • Zoom ratio: ${entry.zoomRatioRange ?: "Not reported"}",
+                                color = TextDim, fontSize = 9.sp
+                            )
+                            Text("Capabilities: ${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 9.sp)
+                            Row(Modifier.fillMaxWidth().clickable { onToggleCamera2Id(entry.cameraId) }.padding(top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Independent control • ID ${entry.cameraId}", color = TextBright, fontSize = 10.sp)
+                                Text(if (entry.cameraId in disabledCamera2Ids) "DISABLED" else "ENABLED", color = if (entry.cameraId in disabledCamera2Ids) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
+                Text(
+                    "CANDIDATE ID PROBES • ${camera2DiscoveryReport.probeAttempts.count { it.accepted }} ACCEPTED / ${camera2DiscoveryReport.probeAttempts.count { !it.accepted }} REJECTED",
+                    color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "A rejected candidate only means CameraService did not return characteristics for that ID; it does not prove the physical sensor is absent.",
+                    color = TextDim, fontSize = 9.sp
+                )
+                camera2DiscoveryReport.probeAttempts.forEach { attempt ->
+                    Text(
+                        "${if (attempt.accepted) "ACCEPTED" else "REJECTED"} • ID ${attempt.cameraId} • ${attempt.detail}",
+                        color = if (attempt.accepted) TextBright else TextDim, fontSize = 9.sp
+                    )
+                }
+                Text("CAMERA HARDWARE INVENTORY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${hardwareInventory.size} entries reported by Android. Logical camera IDs and physical sensor IDs are shown separately; nothing is filtered by lens type.",
+                    color = TextDim, fontSize = 10.sp
+                )
+                hardwareInventory.forEach { sensor ->
+                    val customName = sensorNames[sensor.key].orEmpty()
+                    val fallbackName = if (sensor.physicalCameraId == null) "Camera ${sensor.parentCameraId}" else "Physical sensor ${sensor.physicalCameraId}"
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .background(CellSurface).padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BasicTextField(
+                            value = customName,
+                            onValueChange = { onSensorNameChange(sensor.key, it) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = TextBright, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                            decorationBox = { inner ->
+                                if (customName.isBlank()) Text(fallbackName + " • tap to name", color = TextDim, fontSize = 14.sp)
+                                inner()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            if (sensor.physicalCameraId == null) "LOGICAL / OPENABLE CAMERA  •  ID ${sensor.parentCameraId}"
+                            else "PHYSICAL SENSOR  •  PARENT ${sensor.parentCameraId}  •  ID ${sensor.physicalCameraId}",
+                            color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Facing: ${cameraFacingLabel(sensor.facing)}  •  Hardware: ${cameraHardwareLevelLabel(sensor.hardwareLevel)}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text(
+                            "Focal: ${sensor.focalLengths.takeIf { it.isNotEmpty() }?.joinToString { "${it}mm" } ?: "Not reported"}  •  Min focus: ${sensor.minimumFocusDistance?.let { "${it} diopters" } ?: "Not reported"}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text(
+                            "Sensor: ${sensor.sensorWidthMm?.let { "${it}mm" } ?: "?"} × ${sensor.sensorHeightMm?.let { "${it}mm" } ?: "?"}  •  Pixels: ${sensor.pixelWidth?.let { "${it}×${sensor.pixelHeight}" } ?: "Not reported"}",
+                            color = TextDim, fontSize = 9.sp
+                        )
+                        Text("Flash: ${sensor.flashAvailable?.toString() ?: "Not reported"}  •  ${sensor.metadataSource}", color = TextDim, fontSize = 9.sp)
+                        Text("Capabilities: ${cameraCapabilityLabels(sensor.capabilities)}", color = TextDim, fontSize = 9.sp)
+                    }
+                }
+                Text("CAMERA LENS CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("These are the current viewfinder choices. Tap to hide or restore a choice; the raw hardware inventory above is never filtered.", color = TextDim, fontSize = 10.sp)
+                allLenses.forEach { lens ->
+                    val key = lensPreferenceKey(lens)
+                    val disabled = key in disabledLensKeys
+                    val automaticName = if (lens.isFront) "FRONT • ${lens.mmLabel}" else "${lens.subLabel} • ${lens.mmLabel}"
+                    val customName = lensNames[key].orEmpty()
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .background(CellSurface).padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        BasicTextField(
+                            value = customName,
+                            onValueChange = { onLensNameChange(key, it) },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = if (disabled) TextDim else TextBright,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            decorationBox = { inner ->
+                                if (customName.isBlank()) {
+                                    Text(automaticName + " • tap to name", color = TextDim, fontSize = 13.sp)
+                                }
+                                inner()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                if (!disabled && allLenses.count { lensPreferenceKey(it) !in disabledLensKeys } <= 1) return@clickable
+                                onToggleLens(lens)
+                            }.padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("ID ${lens.physicalCameraId ?: lens.cameraId}", color = TextDim, fontSize = 9.sp)
+                            Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
+    
             }
-            Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
         }
     }
 }
@@ -3507,5 +3523,21 @@ fun saveVideoToGallery(context: Context, sourceFile: File, displayName: String):
         }
     } catch (_: Exception) {
         false
+    }
+}
+@Composable
+private fun DiagnosticsVisibilityIcon(visible: Boolean) {
+    Canvas(Modifier.size(width = 28.dp, height = 22.dp)) {
+        val eye = Path().apply {
+            moveTo(size.width * 0.08f, size.height * 0.5f)
+            quadraticTo(size.width * 0.5f, -size.height * 0.02f, size.width * 0.92f, size.height * 0.5f)
+            quadraticTo(size.width * 0.5f, size.height * 1.02f, size.width * 0.08f, size.height * 0.5f)
+            close()
+        }
+        drawPath(eye, color = if (visible) NeonLime else TextDim, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()))
+        drawCircle(color = if (visible) NeonLime else TextDim, radius = 3.dp.toPx(), center = Offset(size.width * 0.5f, size.height * 0.5f))
+        if (!visible) {
+            drawLine(color = TextDim, start = Offset(size.width * 0.18f, size.height * 0.88f), end = Offset(size.width * 0.82f, size.height * 0.12f), strokeWidth = 1.8.dp.toPx())
+        }
     }
 }
