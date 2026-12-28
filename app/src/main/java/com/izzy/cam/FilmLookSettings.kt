@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
@@ -163,26 +166,14 @@ private fun AdjustmentSlider(label: String, value: Float, min: Float, max: Float
 @Composable
 private fun ReferencePhoto(portrait: Boolean, filter: FilmFilter, adjustments: FilmLookAdjustments, modifier: Modifier) {
     val matrix = filmLookColorMatrix(filter, adjustments)
-    val color = Color(
-        red = (0.42f + adjustments.temperature * 0.08f).coerceIn(0f, 1f),
-        green = (0.48f + adjustments.tint * 0.04f).coerceIn(0f, 1f),
-        blue = 0.58f
+    Image(
+        painter = painterResource(if (portrait) R.drawable.filter_reference_portrait else R.drawable.filter_reference_landscape),
+        contentDescription = if (portrait) "Portrait filter reference" else "Landscape filter reference",
+        contentScale = ContentScale.Crop,
+        colorFilter = ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(matrix.array)),
+        modifier = modifier
+            .height(if (portrait) 188.dp else 132.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .then(if (adjustments.blur > 0.02f) Modifier.blur((adjustments.blur * 8f).dp) else Modifier)
     )
-    Canvas(modifier.height(if (portrait) 188.dp else 132.dp).clip(RoundedCornerShape(8.dp)).background(color)
-        .then(if (adjustments.blur > 0.02f) Modifier.blur((adjustments.blur * 8f).dp) else Modifier)) {
-        val w = size.width; val h = size.height
-        val native = drawContext.canvas.nativeCanvas
-        val layerPaint = android.graphics.Paint().apply {
-            colorFilter = ColorMatrixColorFilter(filmLookColorMatrix(filter, adjustments))
-        }
-        val layer = native.saveLayer(0f, 0f, w, h, layerPaint)
-        drawRect(Color(0xFF92B8C8), size = size)
-        drawCircle(Color(0xFFFFD18A), radius = w * 0.12f, center = androidx.compose.ui.geometry.Offset(w * 0.76f, h * 0.25f))
-        val back = Path().apply { moveTo(0f,h*0.68f); lineTo(w*0.3f,h*0.25f); lineTo(w*0.56f,h*0.68f); lineTo(w*0.78f,h*0.38f); lineTo(w,h*0.72f); lineTo(w,h); lineTo(0f,h); close() }
-        drawPath(back, Color(0xFF617D78))
-        val front = Path().apply { moveTo(0f,h*0.78f); lineTo(w*0.42f,h*0.52f); lineTo(w*0.72f,h*0.82f); lineTo(w,h*0.58f); lineTo(w,h); lineTo(0f,h); close() }
-        drawPath(front, Color(0xFF354F48))
-        drawRect(Color.Black.copy(alpha = 0.08f), size = size)
-        native.restoreToCount(layer)
-    }
 }
