@@ -1398,7 +1398,9 @@ fun VwfndrVueCameraApp() {
                 timelapseFrameCount = frameIndex
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                 timelapseElapsedMs = elapsed
-                val nextFrameAt = startedAt + frameIndex * intervalMs
+                val scheduledNextFrameAt = startedAt + frameIndex * intervalMs
+                val nowAfterCapture = SystemClock.elapsedRealtime()
+                val nextFrameAt = if (nowAfterCapture > scheduledNextFrameAt) nowAfterCapture + intervalMs else scheduledNextFrameAt
                 while (isTimelapseRecording && SystemClock.elapsedRealtime() < nextFrameAt) {
                     timelapseElapsedMs = SystemClock.elapsedRealtime() - startedAt
                     delay(minOf(200L, (nextFrameAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
@@ -2434,6 +2436,7 @@ private fun renderTimelapseFrames(
                 .setImageDurationMs(42L)
                 .build()
             EditedMediaItem.Builder(image)
+                .setDurationUs(41_666L)
                 .setFrameRate(24)
                 .setEffects(Effects(emptyList(), listOf(
                     Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
@@ -2614,8 +2617,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
     LaunchedEffect(loadedTodayClips, clipSignature) {
         if (loadedTodayClips == null) return@LaunchedEffect
-        if (todayClips.isNotEmpty() && clips.isEmpty()) return@LaunchedEffect
-        if (todayClips.isEmpty() || clips.isEmpty()) {
+        if (clips.isEmpty()) {
             renderVersion += 1
             previewFile = null
             cachedPreview.delete()
@@ -2705,7 +2707,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L)
                         )
                     }
-                    todayClips.isEmpty() -> {
+                    clips.isEmpty() -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("nothing captured today", color = TextBright, fontSize = 21.sp, fontWeight = FontWeight.Light)
                             Text("Today's videos from your Izzy Cam gallery will appear here.", color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center)
@@ -2729,7 +2731,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("TODAY'S CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "${todayClips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC TOTAL",
+                        "${clips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC TOTAL",
                         color = TextDim, fontSize = 9.sp
                     )
                 }
