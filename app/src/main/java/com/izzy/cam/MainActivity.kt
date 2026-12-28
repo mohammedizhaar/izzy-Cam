@@ -1075,6 +1075,7 @@ fun VwfndrVueCameraApp() {
     }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var isStartingVideo by remember { mutableStateOf(false) }
     var resumeAfterLensSwitch by remember { mutableStateOf(false) }
     var clipProgress by remember { mutableFloatStateOf(0f) }
 
@@ -1197,16 +1198,15 @@ fun VwfndrVueCameraApp() {
     }
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
+        if (isRecording || isStartingVideo) return
         if (selectedCamera2LensId != null) {
-            if (!isRecording) {
-                val deviceOrientation = when (orientationLock) {
-                    "LANDSCAPE" -> 90
-                    "PORTRAIT" -> 0
-                    else -> physicalOrientationDegrees
-                }
-                clipProgress = 0f
-                camera2Controller.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
+            val deviceOrientation = when (orientationLock) {
+                "LANDSCAPE" -> 90
+                "PORTRAIT" -> 0
+                else -> physicalOrientationDegrees
             }
+            clipProgress = 0f
+            camera2Controller.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
             return
         }
         val capture = vc ?: return
@@ -1233,14 +1233,30 @@ fun VwfndrVueCameraApp() {
             capture.output.prepareRecording(context, fileOptions)
         }
 
-        isRecording = true
         clipProgress = 0f
-        activeRecording = pendingRecording
-            .withAudioEnabled()
-            .start(ContextCompat.getMainExecutor(context)) { event ->
-                if (event is VideoRecordEvent.Finalize) {
-                    isRecording = false
-                    clipProgress = 0f
+        val activeCamera = camera
+        val aeLockAvailable = activeCamera?.let {
+            Camera2CameraInfo.from(it.cameraInfo).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
+        } == true
+        val manualExposureSelected = speedNorm != null || isoNorm != null
+        val beginRecording = {
+            isStartingVideo = false
+            isRecording = true
+            activeRecording = pendingRecording
+                .withAudioEnabled()
+                .start(ContextCompat.getMainExecutor(context)) { event ->
+                    if (event is VideoRecordEvent.Finalize) {
+                        isRecording = false
+                        clipProgress = 0f
+                        if (aeLockAvailable && !manualExposureSelected) {
+                            runCatching {
+                                Camera2CameraControl.from(activeCamera!!.cameraControl).setCaptureRequestOptions(
+                                    CaptureRequestOptions.Builder()
+                                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+                                        .build()
+                                )
+                            }
+                        }
                     if (!event.hasError()) {
                         val savedUri = event.outputResults.outputUri
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
@@ -2893,6 +2909,21 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
             }
+        }
+        if (aeLockAvailable && !manualExposureSelected && activeCamera != null) {
+            isStartingVideo = true
+            runCatching {
+                Camera2CameraControl.from(activeCamera.cameraControl).setCaptureRequestOptions(
+                    CaptureRequestOptions.Builder()
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
+                        .build()
+                ).addListener(beginRecording, ContextCompat.getMainExecutor(context))
+            }.onFailure {
+                isStartingVideo = false
+                beginRecording()
+            }
+        } else {
+            beginRecording()
         }
 
         selectedClip?.let { clip ->
