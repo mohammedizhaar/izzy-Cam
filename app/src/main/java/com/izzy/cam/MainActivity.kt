@@ -2559,6 +2559,27 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
     val clips = remember { mutableStateListOf<MomentClip>() }
     val importedClips = remember { mutableStateListOf<MomentClip>() }
+    LaunchedEffect(Unit) {
+        val savedUris = momentsPreferences.getStringSet("imported_clip_uris", emptySet()).orEmpty()
+        val restored = withContext(Dispatchers.IO) {
+            savedUris.mapNotNull { rawUri ->
+                runCatching {
+                    val uri = Uri.parse(rawUri)
+                    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: "Imported clip"
+                    val retriever = MediaMetadataRetriever()
+                    val duration = try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally { retriever.release() }
+                    if (duration > 0L) GalleryMedia(uri, "video/mp4", name, System.currentTimeMillis() / 1000L, duration) else null
+                }.getOrNull()
+            }
+        }
+        importedClips.addAll(restored.map { MomentClip(it) })
+        momentsPreferences.edit().putStringSet("imported_clip_uris", restored.map { it.uri.toString() }.toSet()).apply()
+    }
     val removedClipUris = remember {
         mutableStateListOf<String>().apply {
             addAll(momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty())
@@ -2583,6 +2604,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             if (duration > 0L) {
                 val media = GalleryMedia(uri, "video/mp4", name, System.currentTimeMillis() / 1000L, duration)
                 importedClips.add(MomentClip(media))
+                momentsPreferences.edit().putStringSet("imported_clip_uris", importedClips.map { it.media.uri.toString() }.toSet()).apply()
                 removedClipUris.remove(uri.toString())
                 momentsPreferences.edit().putStringSet("removed_clip_uris", removedClipUris.toSet()).apply()
             } else Toast.makeText(context, "Couldn't read that video", Toast.LENGTH_SHORT).show()
@@ -2805,7 +2827,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                     modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.75f), CircleShape)
                                         .clickable {
                                             removedClipUris.add(clip.media.uri.toString())
-                                            momentsPreferences.edit().putStringSet("removed_clip_uris", removedClipUris.toSet()).apply()
+                                            importedClips.removeAll { it.media.uri == clip.media.uri }
+                                            momentsPreferences.edit()
+                                                .putStringSet("removed_clip_uris", removedClipUris.toSet())
+                                                .putStringSet("imported_clip_uris", importedClips.map { it.media.uri.toString() }.toSet())
+                                                .apply()
                                             clips.removeAt(index)
                                             selectedClipIndex = -1
                                         }.padding(horizontal = 6.dp, vertical = 2.dp))
