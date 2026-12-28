@@ -986,6 +986,7 @@ fun VwfndrVueCameraApp() {
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
     var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
+    var showLensPicker by remember { mutableStateOf(false) }
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
         if (showSettingsPage) {
@@ -1811,15 +1812,19 @@ fun VwfndrVueCameraApp() {
                     val elapsedLabel = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60L, elapsedSeconds % 60L)
                     val intervalLabel = String.format(Locale.US, "%.1fS", timelapseIntervalSec)
                     val outputLabel = String.format(Locale.US, "%.1fS", timelapseFrameCount / 24f)
-                    Column(
+                    Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.72f))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.68f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Text("TIMELAPSE • $elapsedLabel", color = RecRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("INTERVAL $intervalLabel  •  VIDEO $outputLabel", color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("TIMELAPSE", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(elapsedLabel, color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("•", color = NeonLime, fontSize = 9.sp)
+                        Text(intervalLabel, color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("•", color = NeonLime, fontSize = 9.sp)
+                        Text("VIDEO $outputLabel", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
 
@@ -1973,23 +1978,7 @@ fun VwfndrVueCameraApp() {
                         rotateText = isLandscapeShooting,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (isRecording) {
-                                resumeAfterLensSwitch = true
-                                stopClipRecording()
-                            }
-                            if (selectableCamera2Entries.isNotEmpty()) {
-                                val currentIndex = selectableCamera2Entries.indexOfFirst { it.cameraId == selectedCamera2LensId }
-                                val nextEntry = selectableCamera2Entries.getOrNull(currentIndex + 1)
-                                if (nextEntry != null) {
-                                    selectedCamera2LensId = nextEntry.cameraId
-                                    activeRecording?.stop()
-                                    activeRecording = null
-                                    isRecording = false
-                                    camera = null
-                                    videoCapture = null
-                                    imageCapture = null
-                                } else { selectedCamera2LensId = null; lensIdx = (lensIdx + 1) % lensOptions.size }
-                            } else { selectedCamera2LensId = null; lensIdx = (lensIdx + 1) % lensOptions.size }
+                            showLensPicker = !showLensPicker
                         }
                     )
 
@@ -2076,6 +2065,69 @@ fun VwfndrVueCameraApp() {
                                     drawLine(c, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), sw)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showLensPicker && !isRecording,
+                enter = expandVertically(expandFrom = Alignment.Top),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top)
+            ) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().height(58.dp).background(CellSurface),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    itemsIndexed(lensOptions, key = { index, lens -> "cameraX:" + index + ":" + lens.cameraId + ":" + lens.physicalCameraId.orEmpty() }) { index, lens ->
+                        val selected = selectedCamera2LensId == null && lensIdx == index
+                        Box(
+                            Modifier.clip(RoundedCornerShape(5.dp))
+                                .background(if (selected) NeonLime else Color(0xFF17171B))
+                                .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
+                                .clickable {
+                                    if (isRecording) {
+                                        resumeAfterLensSwitch = true
+                                        stopClipRecording()
+                                    }
+                                    selectedCamera2LensId = null
+                                    lensIdx = index
+                                    showLensPicker = false
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(lens.mmLabel, color = if (selected) Color.Black else TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    itemsIndexed(selectableCamera2Entries, key = { _, entry -> "camera2:" + entry.cameraId }) { _, entry ->
+                        val selected = selectedCamera2LensId == entry.cameraId
+                        val label = cameraLensNames["camera2:" + entry.cameraId]?.takeIf { it.isNotBlank() }
+                            ?: camera2LensDisplayLabel(entry)
+                        Box(
+                            Modifier.clip(RoundedCornerShape(5.dp))
+                                .background(if (selected) NeonLime else Color(0xFF17171B))
+                                .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
+                                .clickable {
+                                    if (isRecording) {
+                                        resumeAfterLensSwitch = true
+                                        stopClipRecording()
+                                    }
+                                    selectedCamera2LensId = entry.cameraId
+                                    activeRecording?.stop()
+                                    activeRecording = null
+                                    isRecording = false
+                                    camera = null
+                                    videoCapture = null
+                                    imageCapture = null
+                                    showLensPicker = false
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(label, color = if (selected) Color.Black else TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2865,20 +2917,23 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             selectedClipIndex = -1
                         }.padding(6.dp))
                 }
+                val latestEditingTrimStartMs by rememberUpdatedState(editingTrimStartMs)
+                val latestEditingTrimEndMs by rememberUpdatedState(editingTrimEndMs)
                 Box(
                     Modifier.fillMaxWidth().height(82.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                        .pointerInput(clip.media.uri, clip.media.durationMs, editingTrimStartMs, editingTrimEndMs) {
+                        .pointerInput(clip.media.uri, clip.media.durationMs) {
                             detectDragGestures(
                                 onDragStart = { point ->
-                                    val startX = editingTrimStartMs / clip.media.durationMs.coerceAtLeast(1L) * size.width
-                                    val endX = editingTrimEndMs / clip.media.durationMs.coerceAtLeast(1L) * size.width
+                                    val duration = clip.media.durationMs.coerceAtLeast(1L).toFloat()
+                                    val startX = latestEditingTrimStartMs / duration * size.width
+                                    val endX = latestEditingTrimEndMs / duration * size.width
                                     trimDragHandle = if (kotlin.math.abs(point.x - startX) <= kotlin.math.abs(point.x - endX)) 1 else 2
                                 },
                                 onDrag = { change, _ ->
                                     val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                     val value = fraction * clip.media.durationMs
-                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, (editingTrimEndMs - 500f).coerceAtLeast(0f))
-                                    else editingTrimEndMs = value.coerceIn((editingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()), clip.media.durationMs.toFloat())
+                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, (latestEditingTrimEndMs - 500f).coerceAtLeast(0f))
+                                    else editingTrimEndMs = value.coerceIn((latestEditingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()), clip.media.durationMs.toFloat())
                                     change.consume()
                                 }
                             )
@@ -3665,20 +3720,22 @@ fun VueVlogEditorScreen(
                         }.padding(horizontal = 4.dp))
                     }
                 }
+                val latestTrimStart by rememberUpdatedState(trimStart)
+                val latestTrimEnd by rememberUpdatedState(trimEnd)
                 Box(
                     Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(5.dp)).background(CellSurface)
-                        .pointerInput(selected.id, durationMs, trimStart, trimEnd) {
+                        .pointerInput(selected.id, durationMs) {
                             detectDragGestures(
                                 onDragStart = { point ->
-                                    val sx = trimStart.toFloat() / durationMs * size.width
-                                    val ex = trimEnd.toFloat() / durationMs * size.width
+                                    val sx = latestTrimStart.toFloat() / durationMs * size.width
+                                    val ex = latestTrimEnd.toFloat() / durationMs * size.width
                                     dragHandle = if (kotlin.math.abs(point.x - sx) <= kotlin.math.abs(point.x - ex)) 1 else 2
                                 },
                                 onDrag = { change, _ ->
                                     val position = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                     val value = (position * durationMs).toLong()
-                                    if (dragHandle == 1) trimStart = value.coerceIn(0L, (trimEnd - 500L).coerceAtLeast(0L))
-                                    else trimEnd = value.coerceIn((trimStart + 500L).coerceAtMost(durationMs), durationMs)
+                                    if (dragHandle == 1) trimStart = value.coerceIn(0L, (latestTrimEnd - 500L).coerceAtLeast(0L))
+                                    else trimEnd = value.coerceIn((latestTrimStart + 500L).coerceAtMost(durationMs), durationMs)
                                     change.consume()
                                 }
                             )
