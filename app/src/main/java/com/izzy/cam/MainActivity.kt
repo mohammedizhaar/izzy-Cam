@@ -1704,6 +1704,12 @@ fun VwfndrVueCameraApp() {
     } ?: "AUTO"
     val focusButtonValue = focusNorm?.let { "${(it * 100).roundToInt()}%" } ?: "AF"
     val clipButtonValue = if (currentClipSec == 0) "FREE" else "${currentClipSec}S"
+    val timelapseButtonValue = when (timelapseMode) {
+        "OFF" -> "OFF"
+        "1S" -> "1S"
+        "2S" -> "2S"
+        else -> "${String.format(Locale.US, "%.1f", customTimelapseIntervalSec)}S"
+    }
 
     Box(
         modifier = Modifier
@@ -1793,6 +1799,22 @@ fun VwfndrVueCameraApp() {
                             .fillMaxSize()
                             .background(activeFilter.overlay)
                     )
+                }
+                if (isTimelapseRecording) {
+                    val elapsedSeconds = timelapseElapsedMs / 1000L
+                    val elapsedLabel = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60L, elapsedSeconds % 60L)
+                    val intervalLabel = String.format(Locale.US, "%.1fS", timelapseIntervalSec)
+                    val outputLabel = String.format(Locale.US, "%.1fS", timelapseFrameCount / 24f)
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text("TIMELAPSE • $elapsedLabel", color = RecRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("INTERVAL $intervalLabel  •  VIDEO $outputLabel", color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
 
 
@@ -2012,7 +2034,11 @@ fun VwfndrVueCameraApp() {
                                 )
                                 .clickable(enabled = !isExporting && !isCapturingPhoto) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (isPhotoMode) {
+                                    if (isTimelapseRecording) {
+                                        stopTimelapse()
+                                    } else if (timelapseMode != "OFF") {
+                                        startTimelapse()
+                                    } else if (isPhotoMode) {
                                         captureStillPhoto()
                                     } else if (isRecording) {
                                         resumeAfterLensSwitch = false
@@ -2135,7 +2161,23 @@ fun VwfndrVueCameraApp() {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     )
-                    Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface))
+                    VwfndrGridCell(
+                        Modifier.weight(1f),
+                        "TIMELAPSE",
+                        timelapseButtonValue,
+                        timelapseMode != "OFF",
+                        timelapseMode == "OFF",
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            timelapseMode = when (timelapseMode) {
+                                "OFF" -> "1S"
+                                "1S" -> "2S"
+                                "2S" -> "CUSTOM"
+                                else -> "OFF"
+                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
                 }
             }
         }
@@ -2160,6 +2202,8 @@ fun VwfndrVueCameraApp() {
                 currentClipSec = currentClipSec,
                 clipDurations = clipDurations,
                 onClipDuration = { clipDurIdx = clipDurations.indexOf(it).coerceAtLeast(0) },
+                customTimelapseIntervalSec = customTimelapseIntervalSec,
+                onCustomTimelapseInterval = { customTimelapseIntervalSec = it.coerceIn(0.1f, 3600f) },
                 accentColorIndex = accentColorIndex,
                 onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
@@ -3034,6 +3078,8 @@ fun CameraSettingsPage(
     currentClipSec: Int,
     clipDurations: List<Int>,
     onClipDuration: (Int) -> Unit,
+    customTimelapseIntervalSec: Float,
+    onCustomTimelapseInterval: (Float) -> Unit,
     accentColorIndex: Int,
     onAccentColor: (Int) -> Unit,
     onResetExposure: () -> Unit,
@@ -3056,6 +3102,9 @@ fun CameraSettingsPage(
     onClose: () -> Unit
 ) {
     var showCameraDiagnostics by remember { mutableStateOf(false) }
+    var customIntervalText by remember(customTimelapseIntervalSec) {
+        mutableStateOf(String.format(Locale.US, "%.1f", customTimelapseIntervalSec))
+    }
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -3077,6 +3126,26 @@ fun CameraSettingsPage(
             SettingsChoiceRow("frame rate", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
             Text("The selected FPS is a capture target; CameraX and the selected lens may use the nearest supported range. Below 24 FPS is finalized during export. 48/60/120 FPS require matching camera hardware support.", color = TextDim, fontSize = 10.sp)
             SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
+            Text("TIMELAPSE", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("custom frame interval (seconds)", color = TextBright, fontSize = 13.sp)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                BasicTextField(
+                    value = customIntervalText,
+                    onValueChange = { text ->
+                        customIntervalText = text
+                        text.toFloatOrNull()?.takeIf { it > 0f && it.isFinite() }?.let { onCustomTimelapseInterval(it.coerceIn(0.1f, 3600f)) }
+                    },
+                    singleLine = true,
+                    textStyle = TextStyle(color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.width(110.dp)
+                )
+                Text("SECONDS  •  POSITIVE VALUE", color = TextDim, fontSize = 9.sp)
+            }
+            Text("Timelapse captures one still frame at each interval and assembles the frames into a 24 FPS video.", color = TextDim, fontSize = 10.sp)
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
             Row(
