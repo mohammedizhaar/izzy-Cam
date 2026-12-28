@@ -2063,14 +2063,21 @@ fun VwfndrVueCameraApp() {
                             .background(CellSurface)
                             .pointerInput(isPhotoMode, isRecording, selectedCamera2LensId) {
                                 var dragX = 0f
-                                detectHorizontalDragGestures(
-                                    onHorizontalDrag = { _, amount -> dragX += amount },
+                                var dragY = 0f
+                                detectDragGestures(
+                                    onDragStart = { dragX = 0f; dragY = 0f },
+                                    onDrag = { change, amount ->
+                                        dragX += amount.x
+                                        dragY += amount.y
+                                        change.consume()
+                                    },
                                     onDragEnd = {
-                                        if (!isRecording && kotlin.math.abs(dragX) > 48f) {
-                                            isPhotoMode = dragX > 0f
+                                        if (!isRecording && kotlin.math.hypot(dragX, dragY) > 48f) {
+                                            isPhotoMode = if (kotlin.math.abs(dragX) > kotlin.math.abs(dragY)) dragX > 0f else dragY < 0f
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         }
                                         dragX = 0f
+                                        dragY = 0f
                                     }
                                 )
                             }
