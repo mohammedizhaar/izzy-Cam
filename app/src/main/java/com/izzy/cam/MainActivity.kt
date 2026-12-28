@@ -82,6 +82,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -3026,7 +3029,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
 private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? = try {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        context.contentResolver.loadThumbnail(item.uri, android.util.Size(720, 720), null)
+        context.contentResolver.loadThumbnail(item.uri, android.util.Size(1080, 1080), null)
     } else if (item.mimeType.startsWith("video/")) {
         MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
     } else {
@@ -3075,46 +3078,78 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
             }
     ) {
         Column(Modifier.fillMaxSize().then(if (selectedItem != null) Modifier.blur(18.dp) else Modifier)) {
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    Text("gallery", color = TextBright, fontSize = 32.sp, fontWeight = FontWeight.Light)
-                    Text("${media.size} PHOTOS & CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("gallery", color = TextBright, fontSize = 31.sp, fontWeight = FontWeight.Light)
+                    Text(
+                        "${media.size} PHOTOS & CLIPS",
+                        color = TextDim,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp
+                    )
                 }
-                Text("CAMERA  ✕", color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onClose() }.padding(8.dp))
+                Text(
+                    "CAMERA  ✕",
+                    color = NeonLime,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onClose() }.padding(9.dp)
+                )
             }
             if (media.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp)
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    contentPadding = PaddingValues(start = 9.dp, end = 9.dp, top = 2.dp, bottom = 14.dp),
+                    horizontalItemSpacing = 9.dp,
+                    verticalItemSpacing = 9.dp
                 ) {
                     itemsIndexed(
                         media,
-                        key = { _, item -> item.uri.toString() },
-                        span = { index, _ -> GridItemSpan(if (index % 5 == 0) 4 else 2) }
+                        key = { _, item -> item.uri.toString() }
                     ) { index, item ->
                         val thumbnail by produceState<Bitmap?>(null, item.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, item) }
                         }
-                        val ratio = when {
-                            index % 5 == 0 -> 1.55f
-                            index % 3 == 1 -> 0.78f
-                            else -> 1.08f
+                        val ratio = when (index % 7) {
+                            0 -> 0.88f
+                            1 -> 1.12f
+                            2 -> 0.96f
+                            3 -> 0.78f
+                            4 -> 1.18f
+                            5 -> 0.92f
+                            else -> 1.04f
                         }
-                        Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(CellSurface).clickable { selectedItem = item }, contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(ratio)
+                                .clip(RoundedCornerShape(21.dp))
+                                .background(CellSurface)
+                                .clickable { selectedItem = item },
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (thumbnail != null) {
-                                Image(bitmap = thumbnail!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                Image(
+                                    bitmap = thumbnail!!.asImageBitmap(),
+                                    contentDescription = item.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             } else {
                                 Text("IZZY CAM", color = TextDim, fontSize = 10.sp)
                             }
                             if (item.mimeType.startsWith("video/")) {
-                                Text("▶", color = Color.White, fontSize = 18.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp))
+                                GalleryVideoPlayBadge(Modifier.align(Alignment.Center))
                             }
                         }
                     }
@@ -3139,6 +3174,26 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                     Text("✕", color = TextBright, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GalleryVideoPlayBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .background(Color.White.copy(alpha = 0.92f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(15.dp)) {
+            val play = Path().apply {
+                moveTo(size.width * 0.2f, size.height * 0.08f)
+                lineTo(size.width * 0.88f, size.height * 0.5f)
+                lineTo(size.width * 0.2f, size.height * 0.92f)
+                close()
+            }
+            drawPath(play, color = Color(0xFF111315))
         }
     }
 }
