@@ -2820,20 +2820,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 
     Box(
         Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var dx = 0f
-                    var dy = 0f
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        dx += change.position.x - change.previousPosition.x
-                        dy += change.position.y - change.previousPosition.y
-                    } while (event.changes.any { it.pressed })
-                    if (selectedClip == null && dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
-                }
-            }
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -3074,20 +3060,6 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
     var pendingDelete by remember { mutableStateOf<GalleryMedia?>(null) }
     Box(
         Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var dx = 0f
-                    var dy = 0f
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        dx += change.position.x - change.previousPosition.x
-                        dy += change.position.y - change.previousPosition.y
-                    } while (event.changes.any { it.pressed })
-                    if (dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
-                }
-            }
     ) {
         Column(Modifier.fillMaxSize().then(if (selectedItem != null) Modifier.blur(18.dp) else Modifier)) {
             Row(
@@ -3163,8 +3135,27 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
             }
         }
         selectedItem?.let { item ->
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { selectedItem = null }, contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.78f).background(Color(0xFF09090A), RoundedCornerShape(12.dp)).clickable(enabled = false) { }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)).clickable { selectedItem = null }, contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.82f)
+                        .background(Color(0xFF09090A), RoundedCornerShape(12.dp))
+                        .clickable(enabled = false) { }
+                        .pointerInput(item.uri, media.size) {
+                            var totalDx = 0f
+                            detectDragGestures(
+                                onDragStart = { totalDx = 0f },
+                                onDrag = { change, amount -> totalDx += amount.x; change.consume() },
+                                onDragEnd = {
+                                    val currentIndex = media.indexOfFirst { it.uri == item.uri }
+                                    if (kotlin.math.abs(totalDx) > 80.dp.toPx() && currentIndex >= 0) {
+                                        val nextIndex = if (totalDx < 0f) currentIndex + 1 else currentIndex - 1
+                                        if (nextIndex in media.indices) selectedItem = media[nextIndex]
+                                    }
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     if (item.mimeType.startsWith("video/")) {
                         GalleryVideoPlayer(context, item)
                     } else {
@@ -3177,7 +3168,29 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                             Image(bitmap = fullImage!!.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
                         }
                     }
-                    Text("✕", color = TextBright, fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape).clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp))
+                    Row(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "DELETE", color = RecRed, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
+                                .clickable { pendingDelete = item }.padding(horizontal = 14.dp, vertical = 9.dp)
+                        )
+                        Text(
+                            "✕", color = TextBright, fontSize = 18.sp,
+                            modifier = Modifier.background(Color.Black.copy(alpha = 0.72f), CircleShape)
+                                .clickable { selectedItem = null }.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
+                    Text(
+                        "${media.indexOfFirst { it.uri == item.uri } + 1} / ${media.size}",
+                        color = TextBright, fontSize = 10.sp,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
                 }
             }
         }
@@ -3285,14 +3298,14 @@ fun VwfndrGridCell(
                 Text(
                     text = topLabel,
                     color = if (isSelected) NeonLime else TextBright,
-                    fontSize = 11.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
                 Text(
                     text = mainValue,
                     color = if (isDimmed) TextDim else TextBright,
-                    fontSize = 20.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -3301,14 +3314,14 @@ fun VwfndrGridCell(
             Text(
                 text = topLabel,
                 color = if (isSelected) NeonLime else TextBright,
-                fontSize = 11.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopStart)
             )
             Text(
                 text = mainValue,
                 color = if (isDimmed) TextDim else TextBright,
-                fontSize = 20.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 modifier = Modifier.align(Alignment.Center)
