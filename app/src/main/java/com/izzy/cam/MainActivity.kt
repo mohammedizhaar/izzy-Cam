@@ -149,19 +149,38 @@ enum class DialTarget(val label: String) {
 enum class FilmFilter(
     val label: String,
     val overlay: Color,
-    val matrix4x4: FloatArray
+    // Android ColorMatrix layout: four rows of RGBA coefficients plus offset.
+    val matrix4x5: FloatArray
 ) {
-    MONOCHROME("MONOCHROME", Color.Transparent, floatArrayOf(
-        0.299f, 0.587f, 0.114f, 0f,
-        0.299f, 0.587f, 0.114f, 0f,
-        0.299f, 0.587f, 0.114f, 0f,
-        0f, 0f, 0f, 1f
-    )),
     NATURAL("NATURAL", Color.Transparent, floatArrayOf(
-        1f, 0f, 0f, 0f,
-        0f, 1f, 0f, 0f,
-        0f, 0f, 1f, 0f,
-        0f, 0f, 0f, 1f
+        1f, 0f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f, 0f,
+        0f, 0f, 1f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    CINE("CINE", Color.Transparent, floatArrayOf(
+        1.08f, -0.025f, -0.025f, 0f, 0.018f,
+        -0.015f, 1.015f, -0.01f, 0f, 0.006f,
+        -0.045f, 0.035f, 0.94f, 0f, 0.018f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    MONOCHROME("B&W", Color.Transparent, floatArrayOf(
+        0.299f, 0.587f, 0.114f, 0f, 0f,
+        0.299f, 0.587f, 0.114f, 0f, 0f,
+        0.299f, 0.587f, 0.114f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    LEICA_BW("LEICA B&W", Color.Transparent, floatArrayOf(
+        0.37f, 0.73f, 0.14f, 0f, 0.035f,
+        0.37f, 0.73f, 0.14f, 0f, 0.018f,
+        0.37f, 0.73f, 0.14f, 0f, -0.012f,
+        0f, 0f, 0f, 1f, 0f
+    )),
+    NIHON("NIHON", Color.Transparent, floatArrayOf(
+        0.93f, -0.018f, -0.012f, 0f, 0.004f,
+        -0.018f, 0.98f, 0.025f, 0f, 0.002f,
+        -0.035f, 0.045f, 1.12f, 0f, 0.022f,
+        0f, 0f, 0f, 1f, 0f
     ))
 }
 
@@ -1141,6 +1160,19 @@ fun VwfndrVueCameraApp() {
         }
     }
     val camera2TextureView = remember { TextureView(context) }
+
+    // Color grading is applied only to the displayed preview views. It does
+    // not alter CameraX/Camera2 requests, capture output, or recording sessions.
+    LaunchedEffect(activeFilter, previewView, camera2TextureView) {
+        applyFilmLookToPreview(previewView, activeFilter)
+        applyFilmLookToPreview(camera2TextureView, activeFilter)
+    }
+    DisposableEffect(previewView, camera2TextureView) {
+        onDispose {
+            clearFilmLookFromPreview(previewView)
+            clearFilmLookFromPreview(camera2TextureView)
+        }
+    }
     val camera2Controller = remember {
         Camera2LensCaptureController(
             context,
@@ -1830,13 +1862,6 @@ fun VwfndrVueCameraApp() {
                             }
                         },
                         modifier = Modifier.fillMaxSize()
-                    )
-                }
-                if (activeFilter.overlay != Color.Transparent) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(activeFilter.overlay)
                     )
                 }
                 if (isTimelapseRecording) {
