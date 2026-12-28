@@ -18,16 +18,11 @@ internal fun applyFilmLookToPreview(view: View, look: FilmFilter) {
         view.setRenderEffect(RenderEffect.createColorFilterEffect(colorFilter))
     } else {
         // Hardware-layer paint keeps the preview grade available on API 26–30.
-        view.setRenderEffectCompatUnavailable()
         view.setLayerType(
             View.LAYER_TYPE_HARDWARE,
             Paint().apply { this.colorFilter = colorFilter }
         )
     }
-}
-
-private fun View.setRenderEffectCompatUnavailable() {
-    // RenderEffect is API 31+. This no-op keeps the compatibility path isolated.
 }
 
 internal fun clearFilmLookFromPreview(view: View) {
