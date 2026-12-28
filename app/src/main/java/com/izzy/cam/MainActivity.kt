@@ -2926,22 +2926,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
             }
         }
-        if (aeLockAvailable && !manualExposureSelected && activeCamera != null) {
-            isStartingVideo = true
-            runCatching {
-                Camera2CameraControl.from(activeCamera.cameraControl).setCaptureRequestOptions(
-                    CaptureRequestOptions.Builder()
-                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
-                        .build()
-                ).addListener(beginRecording, ContextCompat.getMainExecutor(context))
-            }.onFailure {
-                isStartingVideo = false
-                beginRecording()
-            }
-        } else {
-            beginRecording()
-        }
-
         selectedClip?.let { clip ->
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)
