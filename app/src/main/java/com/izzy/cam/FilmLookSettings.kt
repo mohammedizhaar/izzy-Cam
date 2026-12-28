@@ -6,6 +6,7 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.os.Build
 import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -168,13 +169,13 @@ private fun AdjustmentSlider(label: String, value: Float, min: Float, max: Float
 private fun ReferencePhoto(portrait: Boolean, filter: FilmFilter, adjustments: FilmLookAdjustments, modifier: Modifier) {
     val matrix = filmLookColorMatrix(filter, adjustments)
     Image(
-        painter = painterResource(if (portrait) R.drawable.filter_reference_portrait else R.drawable.filter_reference_landscape),
+        painter = painterResource(if (portrait) R.drawable.filter_reference_portrait_webp else R.drawable.filter_reference_landscape_webp),
         contentDescription = if (portrait) "Portrait filter reference" else "Landscape filter reference",
         contentScale = ContentScale.Crop,
         colorFilter = ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(matrix.array)),
         modifier = modifier
             .height(if (portrait) 188.dp else 132.dp)
             .clip(RoundedCornerShape(8.dp))
-            .then(if (adjustments.blur > 0.02f) Modifier.blur((adjustments.blur * 8f).dp) else Modifier)
+            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && adjustments.blur > 0.02f) Modifier.blur((adjustments.blur * 8f).dp) else Modifier)
     )
 }
