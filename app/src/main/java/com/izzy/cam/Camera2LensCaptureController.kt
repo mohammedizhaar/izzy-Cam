@@ -206,7 +206,9 @@ internal class Camera2LensCaptureController(
                 ?.toList().orEmpty()
             val viewWidth = textureView.width.coerceAtLeast(1)
             val viewHeight = textureView.height.coerceAtLeast(1)
-            val viewRatio = viewWidth.toDouble() / viewHeight.toDouble()
+            // The TextureView is portrait in the app, while camera output buffers
+            // are reported in sensor landscape orientation on these devices.
+            val viewRatio = max(viewWidth, viewHeight).toDouble() / min(viewWidth, viewHeight).coerceAtLeast(1).toDouble()
             val previewSize = previewSizes.minByOrNull { size ->
                 val ratio = size.width.toDouble() / size.height.toDouble()
                 val ratioPenalty = kotlin.math.abs(kotlin.math.ln(ratio / viewRatio))
@@ -298,20 +300,42 @@ internal class Camera2LensCaptureController(
         val camera = device ?: run { onPhotoSaved(false, "Selected lens is not ready yet"); return }
         val activeSession = session ?: run { onPhotoSaved(false, "Selected lens preview is not ready"); return }
         val jpeg = reader?.surface ?: run { onPhotoSaved(false, "JPEG output is unavailable"); return }
+        val preview = previewSurface ?: run { onPhotoSaved(false, "Preview surface is unavailable"); return }
         if (activeVideo) { onPhotoSaved(false, "Stop video before taking a photo"); return }
         try {
+            val id = selectedId ?: return
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                addTarget(preview)
                 addTarget(jpeg)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                applyManualControls(this, selectedId ?: return)
+                applyManualControls(this, id)
                 set(CaptureRequest.JPEG_ORIENTATION, 90)
             }.build()
             activeSession.capture(request, object : CameraCaptureSession.CaptureCallback() {
+                private fun restorePreview() {
+                    runCatching {
+                        val previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                            addTarget(preview)
+                            set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                            applyManualControls(this, id)
+                            applyStabilization(this)
+                        }.build()
+                        activeSession.setRepeatingRequest(previewRequest, null, handler)
+                    }
+                }
+                override fun onCaptureCompleted(
+                    session: CameraCaptureSession,
+                    request: CaptureRequest,
+                    result: android.hardware.camera2.TotalCaptureResult
+                ) {
+                    restorePreview()
+                }
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: android.hardware.camera2.CaptureFailure) {
+                    restorePreview()
                     onPhotoSaved(false, "Photo capture failed • reason ${failure.reason}")
                 }
             }, handler)
-            onStatus("Capturing from Camera2 ID ${selectedId ?: "?"}…")
+            onStatus("Capturing from Camera2 ID ${id}…")
         } catch (error: Exception) {
             onPhotoSaved(false, "Photo capture failed: ${error.message}")
         }
