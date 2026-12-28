@@ -1443,11 +1443,13 @@ fun VwfndrVueCameraApp() {
             startClipRecording(videoCapture)
         }
     }
+    val latestVolumeUpAvailable by rememberUpdatedState(
+        !showGallery && !showMoments && !showSettingsPage && !showVueEditor && !isExporting
+    )
     DisposableEffect(context) {
         val activity = context as? MainActivity
         activity?.volumeUpShutterAction = {
-            val onCameraScreen = !showGallery && !showMoments && !showSettingsPage && !showVueEditor
-            if (onCameraScreen && !isExporting) {
+            if (latestVolumeUpAvailable) {
                 latestVolumeUpAction()
                 true
             } else false
