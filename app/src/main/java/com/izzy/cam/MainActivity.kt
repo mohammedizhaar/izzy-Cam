@@ -2353,6 +2353,21 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
+    var trimDragHandle by remember { mutableIntStateOf(0) }
+    val trimFilmstrip by produceState<List<Bitmap?>>(emptyList(), selectedClip?.media?.uri) {
+        val media = selectedClip?.media
+        value = if (media == null) emptyList() else withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, media.uri)
+                val durationUs = media.durationMs.coerceAtLeast(1L) * 1000L
+                (0..6).map { index ->
+                    retriever.getFrameAtTime(durationUs * index / 6L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            } catch (_: Exception) { emptyList() }
+            finally { runCatching { retriever.release() } }
+        }
+    }
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
     val cachedPreview = remember(context) { File(context.cacheDir, "izzy_moments_today.mp4") }
     var previewFile by remember { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
@@ -2578,19 +2593,48 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             selectedClipIndex = -1
                         }.padding(6.dp))
                 }
-                Text("IN  •  ${editingTrimStartMs / 1000f}s", color = TextDim, fontSize = 10.sp)
-                Slider(
-                    value = editingTrimStartMs.coerceIn(0f, (editingTrimEndMs - 500f).coerceAtLeast(0f)),
-                    onValueChange = { value -> editingTrimStartMs = value.coerceAtMost(editingTrimEndMs - 500f) },
-                    valueRange = 0f..(editingTrimEndMs - 500f).coerceAtLeast(1f)
-                )
-                Text("OUT  •  ${editingTrimEndMs / 1000f}s", color = TextDim, fontSize = 10.sp)
-                Slider(
-                    value = editingTrimEndMs.coerceIn(editingTrimStartMs + 500f, clip.media.durationMs.toFloat().coerceAtLeast(editingTrimStartMs + 500f)),
-                    onValueChange = { value -> editingTrimEndMs = value.coerceAtLeast(editingTrimStartMs + 500f) },
-                    valueRange = (editingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()).coerceAtLeast(1f)..clip.media.durationMs.toFloat().coerceAtLeast(1f)
-                )
-                Text("The original gallery clip is never changed.", color = TextDim, fontSize = 9.sp)
+                Box(
+                    Modifier.fillMaxWidth().height(82.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                        .pointerInput(clip.media.uri, clip.media.durationMs, editingTrimStartMs, editingTrimEndMs) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    val startX = editingTrimStartMs / clip.media.durationMs.coerceAtLeast(1L) * size.width
+                                    val endX = editingTrimEndMs / clip.media.durationMs.coerceAtLeast(1L) * size.width
+                                    trimDragHandle = if (kotlin.math.abs(point.x - startX) <= kotlin.math.abs(point.x - endX)) 1 else 2
+                                },
+                                onDrag = { change, _ ->
+                                    val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val value = fraction * clip.media.durationMs
+                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, (editingTrimEndMs - 500f).coerceAtLeast(0f))
+                                    else editingTrimEndMs = value.coerceIn((editingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()), clip.media.durationMs.toFloat())
+                                    change.consume()
+                                }
+                            )
+                        }
+                ) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        trimFilmstrip.forEach { frame ->
+                            Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) {
+                                if (frame != null) Image(frame.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                    Canvas(Modifier.fillMaxSize()) {
+                        val startX = editingTrimStartMs / clip.media.durationMs.coerceAtLeast(1L) * size.width
+                        val endX = editingTrimEndMs / clip.media.durationMs.coerceAtLeast(1L) * size.width
+                        drawRect(Color.Black.copy(alpha = 0.58f), Offset.Zero, androidx.compose.ui.geometry.Size(startX, size.height))
+                        drawRect(Color.Black.copy(alpha = 0.58f), Offset(endX, 0f), androidx.compose.ui.geometry.Size(size.width - endX, size.height))
+                        drawLine(NeonLime, Offset(startX, 0f), Offset(startX, size.height), 3.dp.toPx())
+                        drawLine(NeonLime, Offset(endX, 0f), Offset(endX, size.height), 3.dp.toPx())
+                        drawCircle(NeonLime, 7.dp.toPx(), Offset(startX, size.height / 2f))
+                        drawCircle(NeonLime, 7.dp.toPx(), Offset(endX, size.height / 2f))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("IN  •  ${editingTrimStartMs / 1000f}s", color = NeonLime, fontSize = 10.sp)
+                    Text("OUT  •  ${editingTrimEndMs / 1000f}s", color = NeonLime, fontSize = 10.sp)
+                }
+                Text("Drag either edge to trim. The preview above plays this clip.", color = TextDim, fontSize = 9.sp)
             }
         }
     }
