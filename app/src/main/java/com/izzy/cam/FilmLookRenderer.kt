@@ -17,7 +17,7 @@ internal fun applyFilmLookToPreview(view: View, look: FilmFilter, adjustments: F
         view.setLayerType(View.LAYER_TYPE_NONE, null)
         val colorEffect = RenderEffect.createColorFilterEffect(colorFilter)
         view.setRenderEffect(if (adjustments.blur > 0.01f) {
-            RenderEffect.createBlurEffect(adjustments.blur * 8f, adjustments.blur * 8f, android.graphics.Shader.TileMode.CLAMP, colorEffect)
+            RenderEffect.createBlurEffect(adjustments.blur * 8f, adjustments.blur * 8f, colorEffect, android.graphics.Shader.TileMode.CLAMP)
         } else colorEffect)
     } else {
         // Hardware-layer paint keeps the preview grade available on API 26–30.
