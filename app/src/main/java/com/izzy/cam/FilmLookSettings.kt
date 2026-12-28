@@ -22,11 +22,12 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 
-internal data class FilmLookAdjustments(
+data class FilmLookAdjustments(
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
@@ -61,8 +62,8 @@ internal fun filmLookColorMatrix(filter: FilmFilter, a: FilmLookAdjustments): Co
     val base = ColorMatrix(filter.matrix4x5.copyOf())
     val sat = ColorMatrix().apply { setSaturation(a.saturation.coerceIn(0f, 2f)) }
     base.postConcat(sat)
-    val c = a.contrast.coerceIn(0.5f, 1.8f)
-    val b = a.brightness.coerceIn(-0.35f, 0.35f) * 255f
+    val c = (a.contrast.coerceIn(0.5f, 1.8f) * (1f + a.highlights.coerceIn(-1f, 1f) * 0.10f)).coerceIn(0.4f, 2f)
+    val b = a.brightness.coerceIn(-0.35f, 0.35f) * 255f + a.shadows.coerceIn(-1f, 1f) * 20f
     val temp = a.temperature.coerceIn(-1f, 1f) * 22f
     val tint = a.tint.coerceIn(-1f, 1f) * 14f
     val fade = a.fade.coerceIn(0f, 0.35f) * 255f
@@ -98,21 +99,15 @@ internal fun gradeJpegBytes(
 }
 
 private fun boxBlur(source: Bitmap, amount: Float): Bitmap {
-    val radius = (amount * 5f).toInt().coerceIn(1, 5)
-    val w = source.width; val h = source.height
-    val input = IntArray(w * h); val output = IntArray(w * h)
-    source.getPixels(input, 0, w, 0, 0, w, h)
-    for (y in 0 until h) for (x in 0 until w) {
-        var aa = 0; var rr = 0; var gg = 0; var bb = 0; var n = 0
-        for (dy in -radius..radius step 2) for (dx in -radius..radius step 2) {
-            val xx = (x + dx).coerceIn(0, w - 1); val yy = (y + dy).coerceIn(0, h - 1)
-            val p = input[yy * w + xx]; aa += p ushr 24; rr += (p shr 16) and 255
-            gg += (p shr 8) and 255; bb += p and 255; n++
-        }
-        output[y * w + x] = (aa / n shl 24) or (rr / n shl 16) or (gg / n shl 8) or (bb / n)
-    }
-    val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    result.setPixels(output, 0, w, 0, 0, w, h)
+    val scale = (1f - amount.coerceIn(0f, 1f) * 0.38f).coerceIn(0.62f, 1f)
+    val small = Bitmap.createScaledBitmap(
+        source,
+        (source.width * scale).toInt().coerceAtLeast(1),
+        (source.height * scale).toInt().coerceAtLeast(1),
+        true
+    )
+    val result = Bitmap.createScaledBitmap(small, source.width, source.height, true)
+    if (small !== source) small.recycle()
     source.recycle()
     return result
 }
@@ -176,6 +171,11 @@ private fun ReferencePhoto(portrait: Boolean, filter: FilmFilter, adjustments: F
     Canvas(modifier.height(if (portrait) 188.dp else 132.dp).clip(RoundedCornerShape(8.dp)).background(color)
         .then(if (adjustments.blur > 0.02f) Modifier.blur((adjustments.blur * 8f).dp) else Modifier)) {
         val w = size.width; val h = size.height
+        val native = drawContext.canvas.nativeCanvas
+        val layerPaint = android.graphics.Paint().apply {
+            colorFilter = ColorMatrixColorFilter(filmLookColorMatrix(filter, adjustments))
+        }
+        val layer = native.saveLayer(0f, 0f, w, h, layerPaint)
         drawRect(Color(0xFF92B8C8), size = size)
         drawCircle(Color(0xFFFFD18A), radius = w * 0.12f, center = androidx.compose.ui.geometry.Offset(w * 0.76f, h * 0.25f))
         val back = Path().apply { moveTo(0f,h*0.68f); lineTo(w*0.3f,h*0.25f); lineTo(w*0.56f,h*0.68f); lineTo(w*0.78f,h*0.38f); lineTo(w,h*0.72f); lineTo(w,h); lineTo(0f,h); close() }
@@ -183,5 +183,6 @@ private fun ReferencePhoto(portrait: Boolean, filter: FilmFilter, adjustments: F
         val front = Path().apply { moveTo(0f,h*0.78f); lineTo(w*0.42f,h*0.52f); lineTo(w*0.72f,h*0.82f); lineTo(w,h*0.58f); lineTo(w,h); lineTo(0f,h); close() }
         drawPath(front, Color(0xFF354F48))
         drawRect(Color.Black.copy(alpha = 0.08f), size = size)
+        native.restoreToCount(layer)
     }
 }
