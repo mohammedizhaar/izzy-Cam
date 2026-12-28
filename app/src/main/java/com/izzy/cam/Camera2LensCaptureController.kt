@@ -54,6 +54,7 @@ internal class Camera2LensCaptureController(
     @Volatile private var manualFps: Int = 24
     @Volatile private var manualPhotoMode: Boolean = false
     private var activeVideo = false
+    @Volatile private var pendingFrameCallback: ((ByteArray?) -> Unit)? = null
     private var released = false
 
     fun setStabilizationMode(mode: String) {
@@ -225,7 +226,13 @@ internal class Camera2LensCaptureController(
                     } finally {
                         image.close()
                     }
-                    handler.post { saveJpeg(bytes, id) }
+                    val frameCallback = pendingFrameCallback
+                    if (frameCallback != null) {
+                        pendingFrameCallback = null
+                        frameCallback(bytes)
+                    } else {
+                        handler.post { saveJpeg(bytes, id) }
+                    }
                 }, handler)
             }
             onStatus("Opening Camera2 ID $id • JPEG ${jpegSize.width}×${jpegSize.height}")
@@ -306,6 +313,59 @@ internal class Camera2LensCaptureController(
             onStatus("Capturing from Camera2 ID ${selectedId ?: "?"}…")
         } catch (error: Exception) {
             onPhotoSaved(false, "Photo capture failed: ${error.message}")
+        }
+    }
+
+    fun captureTimelapseFrame(outputFile: File, onComplete: (Boolean) -> Unit) {
+        handler.post {
+            val camera = device
+            val activeSession = session
+            val jpeg = reader?.surface
+            val id = selectedId
+            if (camera == null || activeSession == null || jpeg == null || id == null || activeVideo) {
+                onComplete(false)
+                return@post
+            }
+            if (pendingFrameCallback != null) {
+                onComplete(false)
+                return@post
+            }
+            pendingFrameCallback = { bytes ->
+                val saved = runCatching {
+                    if (bytes == null || bytes.isEmpty()) false
+                    else {
+                        outputFile.parentFile?.mkdirs()
+                        outputFile.writeBytes(bytes)
+                        outputFile.length() > 0L
+                    }
+                }.getOrDefault(false)
+                onComplete(saved)
+            }
+            try {
+                val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                    addTarget(jpeg)
+                    set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                    applyManualControls(this, id)
+                    set(CaptureRequest.JPEG_ORIENTATION, 90)
+                }.build()
+                activeSession.capture(request, object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureFailed(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        failure: android.hardware.camera2.CaptureFailure
+                    ) {
+                        pendingFrameCallback?.let { callback ->
+                            pendingFrameCallback = null
+                            callback(null)
+                        }
+                    }
+                }, handler)
+            } catch (_: Exception) {
+                pendingFrameCallback?.let { callback ->
+                    pendingFrameCallback = null
+                    callback(null)
+                }
+            }
         }
     }
 
