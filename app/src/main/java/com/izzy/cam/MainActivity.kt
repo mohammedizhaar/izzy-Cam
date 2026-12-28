@@ -2055,7 +2055,7 @@ fun VwfndrVueCameraApp() {
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isRecording && currentClipSec > 0) {
+                            if (isRecording && !isTimelapseRecording && recordingMode == "VLOG" && timelapseMode == "OFF" && currentClipSec > 0) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
