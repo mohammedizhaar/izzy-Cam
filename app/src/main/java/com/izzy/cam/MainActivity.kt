@@ -1004,6 +1004,27 @@ fun VwfndrVueCameraApp() {
     var lensIdx by remember { mutableIntStateOf(0) }
 
     var activeFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
+    var filmAdjustmentsByFilter by remember {
+        mutableStateOf(runCatching {
+            val stored = JSONObject(lensPreferences.getString("film_look_adjustments", "{}") ?: "{}")
+            buildMap {
+                listOf(FilmFilter.CINE, FilmFilter.MONOCHROME, FilmFilter.LEICA_BW, FilmFilter.NIHON).forEach { filter ->
+                    put(filter, FilmLookAdjustments.fromJson(stored.optJSONObject(filter.name)))
+                }
+            }
+        }.getOrElse {
+            listOf(FilmFilter.CINE, FilmFilter.MONOCHROME, FilmFilter.LEICA_BW, FilmFilter.NIHON).associateWith { FilmLookAdjustments() }
+        })
+    }
+    val activeFilmAdjustments = filmAdjustmentsByFilter[activeFilter] ?: FilmLookAdjustments()
+    var saveOriginalToo by remember { mutableStateOf(lensPreferences.getBoolean("save_original_too", false)) }
+    fun updateFilmAdjustments(filter: FilmFilter, value: FilmLookAdjustments) {
+        val updated = filmAdjustmentsByFilter + (filter to value)
+        filmAdjustmentsByFilter = updated
+        val json = JSONObject()
+        updated.forEach { (key, adjustment) -> json.put(key.name, adjustment.toJson()) }
+        lensPreferences.edit().putString("film_look_adjustments", json.toString()).apply()
+    }
 
     var activeDialTarget by remember { mutableStateOf(DialTarget.EV) }
     var speedNorm by remember { mutableStateOf<Float?>(null) }
@@ -1180,9 +1201,9 @@ fun VwfndrVueCameraApp() {
 
     // Color grading is applied only to the displayed preview views. It does
     // not alter CameraX/Camera2 requests, capture output, or recording sessions.
-    LaunchedEffect(activeFilter, previewView, camera2TextureView) {
-        applyFilmLookToPreview(previewView, activeFilter)
-        applyFilmLookToPreview(camera2TextureView, activeFilter)
+    LaunchedEffect(activeFilter, activeFilmAdjustments, previewView, camera2TextureView) {
+        applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
+        applyFilmLookToPreview(camera2TextureView, activeFilter, activeFilmAdjustments)
     }
     DisposableEffect(previewView, camera2TextureView) {
         onDispose {
@@ -1348,6 +1369,7 @@ fun VwfndrVueCameraApp() {
         if (selectedCamera2LensId != null) {
             if (isCapturingPhoto || isRecording) return
             isCapturingPhoto = true
+            camera2Controller.setPhotoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
             camera2Controller.capture()
             return
         }
@@ -1380,13 +1402,28 @@ fun VwfndrVueCameraApp() {
                     val header = ByteArray(2)
                     temporaryPhoto.inputStream().use { input ->
                         if (input.read(header) == 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()) {
+                            val originalBytes = temporaryPhoto.readBytes()
+                            val gradedBytes = gradeJpegBytes(originalBytes, activeFilter, activeFilmAdjustments)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                 val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                                     ?: throw IllegalStateException("Could not create photo entry")
                                 try {
                                     context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                                        temporaryPhoto.inputStream().use { inputStream -> inputStream.copyTo(outputStream) }
+                                        outputStream.write(gradedBytes)
                                     } ?: throw IllegalStateException("Could not write photo")
+                                    if (saveOriginalToo) {
+                                        val originalValues = ContentValues().apply {
+                                            put(MediaStore.Images.Media.DISPLAY_NAME, name.removeSuffix(".jpg") + "_ORIGINAL.jpg")
+                                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
+                                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                                        }
+                                        val originalUri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, originalValues)
+                                            ?: throw IllegalStateException("Could not create original photo entry")
+                                        context.contentResolver.openOutputStream(originalUri)?.use { it.write(originalBytes) }
+                                            ?: throw IllegalStateException("Could not write original photo")
+                                        context.contentResolver.update(originalUri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                                    }
                                     val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                                     context.contentResolver.update(uri, ready, null, null)
                                     saved = true
@@ -1398,8 +1435,14 @@ fun VwfndrVueCameraApp() {
                                 val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
                                     .apply { if (!exists()) mkdirs() }
                                 val destination = File(directory, name)
-                                temporaryPhoto.copyTo(destination, overwrite = true)
-                                MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("image/jpeg"), null)
+                                destination.writeBytes(gradedBytes)
+                                val paths = mutableListOf(destination.absolutePath)
+                                if (saveOriginalToo) {
+                                    val original = File(directory, name.removeSuffix(".jpg") + "_ORIGINAL.jpg")
+                                    original.writeBytes(originalBytes)
+                                    paths.add(original.absolutePath)
+                                }
+                                MediaScannerConnection.scanFile(context, paths.toTypedArray(), Array(paths.size) { "image/jpeg" }, null)
                                 saved = true
                             }
                         } else throw IllegalStateException("Camera returned an invalid JPEG")
@@ -2428,6 +2471,15 @@ fun VwfndrVueCameraApp() {
                     }
                 },
                 onOpenEditor = { },
+                selectedFilter = activeFilter,
+                onSelectedFilter = { activeFilter = it },
+                filmAdjustments = activeFilmAdjustments,
+                onFilmAdjustments = { updateFilmAdjustments(activeFilter, it) },
+                saveOriginalToo = saveOriginalToo,
+                onSaveOriginalToo = {
+                    saveOriginalToo = it
+                    lensPreferences.edit().putBoolean("save_original_too", it).apply()
+                },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true }
             )
         }
@@ -3400,6 +3452,12 @@ fun CameraSettingsPage(
     disabledLensKeys: Set<String>,
     onToggleLens: (DetectedLens) -> Unit,
     onOpenEditor: () -> Unit,
+    selectedFilter: FilmFilter,
+    onSelectedFilter: (FilmFilter) -> Unit,
+    filmAdjustments: FilmLookAdjustments,
+    onFilmAdjustments: (FilmLookAdjustments) -> Unit,
+    saveOriginalToo: Boolean,
+    onSaveOriginalToo: (Boolean) -> Unit,
     onClose: () -> Unit
 ) {
     var showCameraDiagnostics by remember { mutableStateOf(false) }
@@ -3422,6 +3480,9 @@ fun CameraSettingsPage(
                     }
                 }
             }
+            Text("FILM LOOK EDITOR", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            FilmLookEditor(selectedFilter, onSelectedFilter, filmAdjustments, onFilmAdjustments)
+            SettingsChoiceRow("Save original too", if (saveOriginalToo) "ON" else "OFF", "OFF BY DEFAULT • KEEP AN UNGRADED COPY") { onSaveOriginalToo(!saveOriginalToo) }
             Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("resolution", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }
             SettingsChoiceRow("frame rate", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
