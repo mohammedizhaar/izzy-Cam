@@ -1694,17 +1694,20 @@ fun VwfndrVueCameraApp() {
             // Keep still capture aligned with the 9:16 portrait viewfinder.
             .setTargetAspectRatio(AspectRatio.RATIO_16_9)
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-        Camera2Interop.Extender(stillBuilder).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-                setPhysicalCameraId(currentLens.physicalCameraId)
+        // Keep the front camera's still-capture request on CameraX/HAL defaults.
+        // Some front-camera HALs return corrupt JPEGs when Camera2Interop options
+        // are attached to ImageCapture. Rear physical-lens routing remains unchanged.
+        if (!currentLens.isFront) {
+            Camera2Interop.Extender(stillBuilder).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+                    setPhysicalCameraId(currentLens.physicalCameraId)
+                }
+                setCaptureRequestOption(
+                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                    if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                    else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+                )
             }
-            // Front-facing modules generally do not have OIS. Do not force an
-            // unsupported optical-stabilization request on their still-capture path.
-            setCaptureRequestOption(
-                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                if (!currentLens.isFront && stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
-                else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
-            )
         }
         val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
         imageCapture = stillCapture
@@ -1850,14 +1853,7 @@ fun VwfndrVueCameraApp() {
             )
         }
 
-        if (currentLens.isFront) {
-            // Front-camera still capture must use the HAL's normal automatic
-            // request defaults. Rear-camera manual/FPS/focus overrides can
-            // produce invalid JPEG output on some front-camera HALs.
-            control.clearCaptureRequestOptions()
-        } else {
-            control.setCaptureRequestOptions(builder.build())
-        }
+        control.setCaptureRequestOptions(builder.build())
     }
 
     val activeDialValue = when (activeDialTarget) {
