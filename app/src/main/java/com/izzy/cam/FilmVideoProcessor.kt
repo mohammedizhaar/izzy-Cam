@@ -48,6 +48,12 @@ internal fun createFilmVideoEffects(filter: FilmFilter, settings: FilmLookAdjust
             m[0]=rows[0][0]; m[1]=rows[1][0]; m[2]=rows[2][0]
             m[4]=rows[0][1]; m[5]=rows[1][1]; m[6]=rows[2][1]
             m[8]=rows[0][2]; m[9]=rows[1][2]; m[10]=rows[2][2]
+            val lift = settings.brightness.coerceIn(-0.35f, 0.35f) * 0.22f +
+                settings.fade.coerceIn(0f, 0.35f) * 0.10f +
+                settings.shadows.coerceIn(-1f, 1f) * 0.035f
+            m[12] = lift + settings.temperature.coerceIn(-1f, 1f) * 0.018f
+            m[13] = lift + settings.tint.coerceIn(-1f, 1f) * 0.012f
+            m[14] = lift - settings.temperature.coerceIn(-1f, 1f) * 0.018f
             m[15]=1f
             return m
         }
