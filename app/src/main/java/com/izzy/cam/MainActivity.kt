@@ -2374,7 +2374,7 @@ fun VwfndrVueCameraApp() {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    itemsIndexed(normalLensOptions, key = { _, lens -> "cameraX:" + lens.cameraId + ":" + lens.physicalCameraId.orEmpty() }) { _, lens ->
+                    itemsIndexed(normalLensOptions, key = { _, lens -> "cameraX:" + lensPreferenceKey(lens) }) { _, lens ->
                         val actualLensIndex = lensOptions.indexOf(lens).coerceAtLeast(0)
                         val selected = selectedCamera2LensId == null && lensIdx == actualLensIndex
                         Box(
