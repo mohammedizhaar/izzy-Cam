@@ -76,7 +76,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.animateItemPlacement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -2964,6 +2963,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             addAll(momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty())
         }
     }
+    val haptics = LocalHapticFeedback.current
     var draggingClipUri by remember { mutableStateOf<String?>(null) }
     var dragRemainderPx by remember { mutableFloatStateOf(0f) }
     fun persistMomentClipOrder() {
