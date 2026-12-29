@@ -79,7 +79,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -3465,46 +3467,32 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                     Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp)
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(0.dp),
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                    contentPadding = PaddingValues(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalItemSpacing = 2.dp
                 ) {
-                    itemsIndexed(
-                        media,
-                        key = { _, item -> item.uri.toString() }
-                    ) { _, item ->
+                    itemsIndexed(media, key = { _, item -> item.uri.toString() }) { _, item ->
                         val thumbnail by produceState<Bitmap?>(null, item.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, item) }
                         }
-                        // The thumbnail carries the media's display orientation, including
-                        // rotation-corrected video thumbnails. Each item keeps its own shape.
                         val ratio = thumbnail?.let {
                             (it.width.toFloat() / it.height.coerceAtLeast(1)).coerceIn(0.45f, 2.2f)
-                        } ?: 1f
+                        } ?: 0.75f
                         Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(ratio)
+                            Modifier.fillMaxWidth().aspectRatio(ratio)
+                                .border(2.dp, Color.Black)
                                 .background(CellSurface)
                                 .clickable { selectedItem = item },
                             contentAlignment = Alignment.Center
                         ) {
                             if (thumbnail != null) {
-                                Image(
-                                    bitmap = thumbnail!!.asImageBitmap(),
-                                    contentDescription = item.displayName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Text("IZZY CAM", color = TextDim, fontSize = 10.sp)
-                            }
-                            if (item.mimeType.startsWith("video/")) {
-                                GalleryVideoPlayBadge(Modifier.align(Alignment.Center))
-                            }
+                                Image(thumbnail!!.asImageBitmap(), contentDescription = item.displayName,
+                                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else Text("LOADING", color = TextDim, fontSize = 9.sp)
+                            if (item.mimeType.startsWith("video/")) GalleryVideoPlayBadge(Modifier.align(Alignment.Center))
                         }
                     }
                 }
