@@ -582,12 +582,25 @@ internal class Camera2LensCaptureController(
     private fun saveVideo(source: File, id: String, vlogMode: Boolean): Boolean {
         var uri: Uri? = null
         return try {
+            val outputFolder = if (!vlogMode) {
+                "Normal"
+            } else {
+                val retriever = MediaMetadataRetriever()
+                val landscape = try {
+                    retriever.setDataSource(source.absolutePath)
+                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    if (rotation == 90 || rotation == 270) height > width else width > height
+                } finally { runCatching { retriever.release() } }
+                if (landscape) "Landscape" else "Portrait"
+            }
             val name = "IZZY_CAM2_${id}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Video.Media.RELATIVE_PATH, if (vlogMode) "${Environment.DIRECTORY_DCIM}/Izzy Cam/VLOG" else "${Environment.DIRECTORY_DCIM}/Izzy Cam")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Izzy Cam/$outputFolder")
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
             }
