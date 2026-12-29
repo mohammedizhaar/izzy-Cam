@@ -748,7 +748,7 @@ private fun lensPreferenceKey(lens: DetectedLens): String =
     "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}|${lens.subLabel}|${lens.zoomRatio}"
 
 private fun camera2FallbackPreferenceKey(lens: DetectedLens): String =
-    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}"
+    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.subLabel}"
 
 fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -1195,7 +1195,7 @@ fun VwfndrVueCameraApp() {
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
     LaunchedEffect(currentLens) {
         val preferredForLens = camera2FallbackPreferenceKey(currentLens) in camera2PreferredLensKeys
-        if (preferredForLens && currentLens.useDirectIdFilter && currentLens.physicalCameraId == null && currentLens.cameraId.isNotBlank()) {
+        if (preferredForLens && currentLens.useDirectIdFilter && currentLens.physicalCameraId == null && currentLens.zoomRatio <= 1.01f && currentLens.cameraId.isNotBlank()) {
             selectedCamera2LensId = currentLens.cameraId
             useCamera2DiscoveredLens = true
             cameraXDiscoveryFailure = false
@@ -1818,7 +1818,7 @@ fun VwfndrVueCameraApp() {
             camera = null
             videoCapture = null
             imageCapture = null
-            if (!useCamera2DiscoveredLens && currentLens.useDirectIdFilter && currentLens.physicalCameraId == null && currentLens.cameraId.isNotBlank()) {
+            if (!useCamera2DiscoveredLens && currentLens.useDirectIdFilter && currentLens.physicalCameraId == null && currentLens.zoomRatio <= 1.01f && currentLens.cameraId.isNotBlank()) {
                 selectedCamera2LensId = currentLens.cameraId
                 cameraXDiscoveryFailure = true
                 discoveredLensTestStatus = "CAMERAX FAILED"
