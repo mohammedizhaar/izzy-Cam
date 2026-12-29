@@ -70,6 +70,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -1077,6 +1078,9 @@ fun VwfndrVueCameraApp() {
     var cameraXConfirmedLensIds by remember {
         mutableStateOf(lensPreferences.getStringSet("camera_x_confirmed_lens_ids", emptySet())?.toSet() ?: emptySet())
     }
+    var camera2PreferredLensKeys by remember {
+        mutableStateOf(lensPreferences.getStringSet("camera2_preferred_lens_keys", emptySet())?.toSet() ?: emptySet())
+    }
     val usingCamera2DiscoveredLens = selectedCamera2LensId != null && useCamera2DiscoveredLens
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
@@ -1186,6 +1190,18 @@ fun VwfndrVueCameraApp() {
     var flashEnabled by remember { mutableStateOf(false) }
 
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
+    LaunchedEffect(currentLens) {
+        val preferredForLens = lensPreferenceKey(currentLens) in camera2PreferredLensKeys
+        if (preferredForLens && currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+            selectedCamera2LensId = currentLens.cameraId
+            useCamera2DiscoveredLens = true
+            cameraXDiscoveryFailure = false
+        } else {
+            selectedCamera2LensId = null
+            useCamera2DiscoveredLens = false
+            cameraXDiscoveryFailure = false
+        }
+    }
     val activeStabilizationCharacteristics = remember(currentLens, selectedCamera2LensId, camera2DiscoveryReport) {
         runCatching {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -1798,7 +1814,8 @@ fun VwfndrVueCameraApp() {
             camera = null
             videoCapture = null
             imageCapture = null
-            if (selectedCamera2LensId != null && !useCamera2DiscoveredLens) {
+            if (!useCamera2DiscoveredLens && currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+                selectedCamera2LensId = currentLens.cameraId
                 cameraXDiscoveryFailure = true
                 discoveredLensTestStatus = "CAMERAX FAILED"
             }
@@ -2083,6 +2100,9 @@ fun VwfndrVueCameraApp() {
                             if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
                             color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
+                                val lensKey = lensPreferenceKey(currentLens)
+                                camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
+                                lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
                                 useCamera2DiscoveredLens = true
                                 cameraRestartToken++
                             }.padding(horizontal = 3.dp, vertical = 2.dp)
@@ -2907,6 +2927,23 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             addAll(momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty())
         }
     }
+    var draggingClipUri by remember { mutableStateOf<String?>(null) }
+    var dragRemainderPx by remember { mutableFloatStateOf(0f) }
+    fun persistMomentClipOrder() {
+        momentsPreferences.edit().putStringSet("clip_order", clips.map { it.media.uri.toString() }.toSet()).apply()
+    }
+    fun moveMomentClip(from: Int, to: Int) {
+        if (from !in clips.indices || to !in clips.indices || from == to) return
+        val moved = clips.removeAt(from)
+        clips.add(to, moved)
+        selectedClipIndex = when {
+            selectedClipIndex == from -> to
+            from < selectedClipIndex && to >= selectedClipIndex -> selectedClipIndex - 1
+            from > selectedClipIndex && to <= selectedClipIndex -> selectedClipIndex + 1
+            else -> selectedClipIndex
+        }
+        persistMomentClipOrder()
+    }
     val importVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -2938,8 +2975,12 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
+        val savedOrder = momentsPreferences.getStringSet("clip_order", emptySet()).orEmpty()
+        val orderIndex = savedOrder.withIndex().associate { it.value to it.index }
+        val ordered = refreshed.sortedWith(compareBy<MomentClip> { orderIndex[it.media.uri.toString()] ?: Int.MAX_VALUE }
+            .thenBy { it.media.dateAdded })
         clips.clear()
-        clips.addAll(refreshed)
+        clips.addAll(ordered)
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     val selectedClip = clips.getOrNull(selectedClipIndex)
@@ -3126,7 +3167,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Text("+ IMPORT", color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable { importVideoLauncher.launch(arrayOf("video/*")) }.padding(horizontal = 8.dp, vertical = 5.dp))
-                Text("TRIM OR REMOVE", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Text("HOLD + DRAG TO REORDER", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
             }
 
             if (clips.isEmpty()) {
@@ -3142,7 +3183,37 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         val thumb by produceState<Bitmap?>(null, clip.media.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
-                        Column(Modifier.width(156.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(
+                            Modifier.width(156.dp)
+                                .pointerInput(clip.media.uri, clips.size) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggingClipUri = clip.media.uri.toString()
+                                            dragRemainderPx = 0f
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            if (draggingClipUri != clip.media.uri.toString()) return@detectDragGesturesAfterLongPress
+                                            dragRemainderPx += amount.x
+                                            val threshold = size.width * 0.55f
+                                            while (kotlin.math.abs(dragRemainderPx) >= threshold) {
+                                                val from = clips.indexOfFirst { it.media.uri == clip.media.uri }
+                                                val direction = if (dragRemainderPx > 0f) 1 else -1
+                                                val to = (from + direction).coerceIn(0, clips.lastIndex)
+                                                if (from == to) {
+                                                    dragRemainderPx = 0f
+                                                    break
+                                                }
+                                                moveMomentClip(from, to)
+                                                dragRemainderPx -= direction * threshold
+                                            }
+                                        },
+                                        onDragEnd = { draggingClipUri = null; dragRemainderPx = 0f },
+                                        onDragCancel = { draggingClipUri = null; dragRemainderPx = 0f }
+                                    )
+                                },
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Box(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
