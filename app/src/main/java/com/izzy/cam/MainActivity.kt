@@ -2607,55 +2607,50 @@ fun VwfndrVueCameraApp() {
 }
 
 
-data class GalleryMedia(val uri: Uri, val mimeType: String, val displayName: String, val dateAdded: Long, val durationMs: Long = 0L)
+data class GalleryMedia(val uri: Uri, val mimeType: String, val displayName: String, val dateAdded: Long, val durationMs: Long = 0L, val isLandscape: Boolean? = null)
 
-private fun queryTodaysIzzyVideos(context: Context): List<GalleryMedia> {
-    val startOfTodaySeconds = java.util.Calendar.getInstance().apply {
-        set(java.util.Calendar.HOUR_OF_DAY, 0)
-        set(java.util.Calendar.MINUTE, 0)
-        set(java.util.Calendar.SECOND, 0)
-        set(java.util.Calendar.MILLISECOND, 0)
-    }.timeInMillis / 1000L
-    val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-    val projection = arrayOf(
-        MediaStore.Video.Media._ID,
-        MediaStore.Video.Media.DISPLAY_NAME,
-        MediaStore.Video.Media.MIME_TYPE,
-        MediaStore.Video.Media.DATE_ADDED,
-        MediaStore.Video.Media.DURATION
-    )
-    val selection: String
-    val args: Array<String>
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        selection = "${MediaStore.Video.Media.RELATIVE_PATH} = ? AND ${MediaStore.Video.Media.DATE_ADDED} >= ?"
-        args = arrayOf("DCIM/Izzy Cam/VLOG/", startOfTodaySeconds.toString())
-    } else {
-        selection = "${MediaStore.Video.Media.DATA} LIKE ? AND ${MediaStore.Video.Media.DATE_ADDED} >= ?"
-        args = arrayOf(
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam/VLOG/%").absolutePath,
-            startOfTodaySeconds.toString()
-        )
+private fun queryTodaysIzzyVideos(context: Context, daysAgo: Int = 0): List<GalleryMedia> {
+    val day = java.util.Calendar.getInstance().apply {
+        add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
     }
+    val startSeconds = day.timeInMillis / 1000L
+    day.add(java.util.Calendar.DAY_OF_YEAR, 1)
+    val endSeconds = day.timeInMillis / 1000L
+    val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
+        MediaStore.Video.Media.MIME_TYPE, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.DURATION)
     val result = mutableListOf<GalleryMedia>()
-    context.contentResolver.query(collection, projection, selection, args, "${MediaStore.Video.Media.DATE_ADDED} ASC")?.use { cursor ->
-        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-        val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
-        val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-        val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-        while (cursor.moveToNext()) {
-            result.add(
-                GalleryMedia(
-                    Uri.withAppendedPath(collection, cursor.getLong(idCol).toString()),
-                    cursor.getString(mimeCol) ?: "video/mp4",
-                    cursor.getString(nameCol) ?: "Clip",
-                    cursor.getLong(dateCol),
-                    cursor.getLong(durationCol).coerceAtLeast(0L)
-                )
-            )
+    listOf("DCIM/Izzy Cam/VLOG/", "DCIM/Izzy Cam/Portrait/", "DCIM/Izzy Cam/Landscape/").forEach { folder ->
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            "${MediaStore.Video.Media.RELATIVE_PATH} = ? AND ${MediaStore.Video.Media.DATE_ADDED} >= ? AND ${MediaStore.Video.Media.DATE_ADDED} < ?"
+        else "${MediaStore.Video.Media.DATA} LIKE ? AND ${MediaStore.Video.Media.DATE_ADDED} >= ? AND ${MediaStore.Video.Media.DATE_ADDED} < ?"
+        val path = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) folder else
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), folder.removePrefix("DCIM/").trimEnd('/') + "/%").absolutePath
+        val args = arrayOf(path, startSeconds.toString(), endSeconds.toString())
+        context.contentResolver.query(collection, projection, selection, args, "${MediaStore.Video.Media.DATE_ADDED} ASC")?.use { c ->
+            val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val name = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+            val mime = c.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
+            val date = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+            val duration = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+            while (c.moveToNext()) {
+                val uri = Uri.withAppendedPath(collection, c.getLong(id).toString())
+                val retriever = MediaMetadataRetriever()
+                val landscape = try {
+                    retriever.setDataSource(context, uri)
+                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    if (rotation == 90 || rotation == 270) h > w else w > h
+                } catch (_: Exception) { false } finally { runCatching { retriever.release() } }
+                result.add(GalleryMedia(uri, c.getString(mime) ?: "video/mp4", c.getString(name) ?: "Clip",
+                    c.getLong(date), c.getLong(duration).coerceAtLeast(0L), landscape))
+            }
         }
     }
-    return result
+    return result.distinctBy { it.uri.toString() }.sortedBy { it.dateAdded }
 }
 
 private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
