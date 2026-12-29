@@ -1019,7 +1019,7 @@ fun VwfndrVueCameraApp() {
     val advancedCamera2Entries = camera2DiscoveryReport.entries.filter {
         camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
             it.facing == CameraCharacteristics.LENS_FACING_BACK && isAdvancedCamera2Entry(it)
-    }.distinctBy { it.cameraId).sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
+    }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
     var cameraSensorNames by remember {
         mutableStateOf(runCatching {
             val json = JSONObject(lensPreferences.getString("camera_sensor_names", "{}") ?: "{}")
