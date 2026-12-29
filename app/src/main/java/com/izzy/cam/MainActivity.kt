@@ -146,7 +146,8 @@ enum class DialTarget(val label: String) {
     EV("EV"),
     ISO("ISO"),
     FOCUS("FOCUS"),
-    CLIP("CLIP")
+    CLIP("CLIP"),
+    LENS("LENS")
 }
 
 enum class FilmFilter(
@@ -1025,9 +1026,9 @@ fun VwfndrVueCameraApp() {
                 ?.let { customName -> lens.copy(mmLabel = customName) } ?: lens
         }
         .ifEmpty { allLensOptions.take(1) }
-    val normalLensOptions = lensOptions.filterNot { it.isMacro }
-    val advancedCameraXLenses = lensOptions.filter { it.isMacro }
-    var lensIdx by remember { mutableIntStateOf(lensOptions.indexOfFirst { !it.isMacro }.coerceAtLeast(0)) }
+    // Keep the normal selector compact: at most five non-macro lenses, including Front.
+    val normalLensOptions = lensOptions.filterNot { it.isMacro }.take(5)
+    var lensIdx by remember { mutableIntStateOf(normalLensOptions.indexOfFirst { !it.isFront }.coerceAtLeast(0)) }
 
     var activeFilter by remember {
         mutableStateOf(runCatching { FilmFilter.valueOf(lensPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name) }.getOrDefault(FilmFilter.NATURAL))
@@ -1072,12 +1073,10 @@ fun VwfndrVueCameraApp() {
     var useCamera2DiscoveredLens by remember { mutableStateOf(false) }
     var discoveredLensTestStatus by remember { mutableStateOf("TEST") }
     var cameraXDiscoveryFailure by remember { mutableStateOf(false) }
-    var showAdvancedLensOptions by remember { mutableStateOf(false) }
     var cameraXConfirmedLensIds by remember {
         mutableStateOf(lensPreferences.getStringSet("camera_x_confirmed_lens_ids", emptySet())?.toSet() ?: emptySet())
     }
     val usingCamera2DiscoveredLens = selectedCamera2LensId != null && useCamera2DiscoveredLens
-    var showLensPicker by remember { mutableStateOf(false) }
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
         if (showSettingsPage) {
@@ -1927,6 +1926,7 @@ fun VwfndrVueCameraApp() {
         DialTarget.ISO -> isoNorm ?: 0.25f
         DialTarget.FOCUS -> focusNorm ?: 0.5f
         DialTarget.CLIP -> clipDurIdx.toFloat() / (clipDurations.size - 1).coerceAtLeast(1)
+        DialTarget.LENS -> if (normalLensOptions.size <= 1) 0f else normalLensOptions.indexOf(currentLens).coerceAtLeast(0).toFloat() / normalLensOptions.lastIndex
     }
 
     val speedButtonValue = speedNorm?.let { norm ->
@@ -2132,6 +2132,7 @@ fun VwfndrVueCameraApp() {
                     DialTarget.ISO -> "100"
                     DialTarget.FOCUS -> "FAR"
                     DialTarget.CLIP -> "1S"
+                    DialTarget.LENS -> normalLensOptions.firstOrNull()?.let { if (it.isFront) "FRONT" else it.mmLabel } ?: "AUTO"
                 },
                 maxLabel = when (activeDialTarget) {
                     DialTarget.SHUTTER -> supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)?.upper?.let { formatShutterTime(it) } ?: "AUTO"
@@ -2139,6 +2140,7 @@ fun VwfndrVueCameraApp() {
                     DialTarget.ISO -> "3200"
                     DialTarget.FOCUS -> "NEAR"
                     DialTarget.CLIP -> "FREE"
+                    DialTarget.LENS -> normalLensOptions.lastOrNull()?.let { if (it.isFront) "FRONT" else it.mmLabel } ?: "AUTO"
                 },
                 value = activeDialValue,
                 onValueChange = { next ->
@@ -2157,6 +2159,14 @@ fun VwfndrVueCameraApp() {
                             clipDurIdx = (next * (clipDurations.size - 1)).roundToInt()
                                 .coerceIn(0, clipDurations.lastIndex)
                         }
+                        DialTarget.LENS -> {
+                            if (normalLensOptions.isNotEmpty()) {
+                                val index = (next * normalLensOptions.lastIndex).roundToInt().coerceIn(0, normalLensOptions.lastIndex)
+                                lensIdx = lensOptions.indexOf(normalLensOptions[index]).coerceAtLeast(0)
+                                selectedCamera2LensId = null
+                                useCamera2DiscoveredLens = false
+                            }
+                        }
                     }
                 },
                 onDoubleTap = {
@@ -2167,6 +2177,7 @@ fun VwfndrVueCameraApp() {
                         DialTarget.ISO -> isoNorm = null
                         DialTarget.FOCUS -> focusNorm = null
                         DialTarget.CLIP -> clipDurIdx = 2
+                        DialTarget.LENS -> { /* Keep the currently selected lens. */ }
                     }
                 }
             )
@@ -2260,17 +2271,20 @@ fun VwfndrVueCameraApp() {
                     VwfndrGridCell(
                         modifier = Modifier.weight(1f),
                         topLabel = "LENS",
-                        mainValue = selectedCamera2LensId?.let { id ->
-                            selectableCamera2Entries.firstOrNull { it.cameraId == id }?.let { entry ->
-                                cameraLensNames["camera2:$id"]?.takeIf { it.isNotBlank() } ?: camera2LensDisplayLabel(entry)
-                            }
-                        } ?: currentLens.mmLabel,
+                        mainValue = if (currentLens.isFront) "FRONT" else currentLens.mmLabel,
                         isSelected = false,
                         isDimmed = false,
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showLensPicker = !showLensPicker
+                            if (!isRecording && normalLensOptions.isNotEmpty()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeDialTarget = DialTarget.LENS
+                                val current = normalLensOptions.indexOf(currentLens).coerceAtLeast(0)
+                                val next = (current + 1) % normalLensOptions.size
+                                lensIdx = lensOptions.indexOf(normalLensOptions[next]).coerceAtLeast(0)
+                                selectedCamera2LensId = null
+                                useCamera2DiscoveredLens = false
+                            }
                         }
                     )
 
@@ -2364,125 +2378,6 @@ fun VwfndrVueCameraApp() {
                                     drawLine(c, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), sw)
                                 }
                             }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showLensPicker && !isRecording,
-                enter = expandVertically(expandFrom = Alignment.Top),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top)
-            ) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(58.dp).background(CellSurface),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    itemsIndexed(normalLensOptions, key = { _, lens -> "cameraX:" + lensPreferenceKey(lens) }) { _, lens ->
-                        val actualLensIndex = lensOptions.indexOf(lens).coerceAtLeast(0)
-                        val selected = selectedCamera2LensId == null && lensIdx == actualLensIndex
-                        Box(
-                            Modifier.clip(RoundedCornerShape(5.dp))
-                                .background(if (selected) NeonLime else Color(0xFF17171B))
-                                .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
-                                .clickable {
-                                    if (isRecording) {
-                                        resumeAfterLensSwitch = true
-                                        stopClipRecording()
-                                    }
-                                    selectedCamera2LensId = null
-                                    lensIdx = actualLensIndex
-                                    showLensPicker = false
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(lens.mmLabel, color = if (selected) Color.Black else TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    item {
-                        Box(
-                            Modifier.clip(RoundedCornerShape(5.dp))
-                                .background(if (showAdvancedLensOptions) NeonLime else Color(0xFF17171B))
-                                .border(1.dp, if (showAdvancedLensOptions) NeonLime else GridLine, RoundedCornerShape(5.dp))
-                                .clickable { showAdvancedLensOptions = !showAdvancedLensOptions }
-                                .padding(horizontal = 11.dp, vertical = 10.dp)
-                        ) {
-                            Text("ADVANCED ${if (showAdvancedLensOptions) "ON" else "+"}", color = if (showAdvancedLensOptions) Color.Black else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (showAdvancedLensOptions) {
-                        itemsIndexed(advancedCameraXLenses, key = { _, lens -> "advanced-cameraX:" + lensPreferenceKey(lens) }) { index, lens ->
-                            val selected = selectedCamera2LensId == null && currentLens == lens
-                            Box(
-                                Modifier.clip(RoundedCornerShape(5.dp))
-                                    .background(if (selected) NeonLime else Color(0xFF17171B))
-                                    .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
-                                    .clickable {
-                                        selectedCamera2LensId = null
-                                        useCamera2DiscoveredLens = false
-                                        lensIdx = lensOptions.indexOf(lens).coerceAtLeast(0)
-                                        showLensPicker = false
-                                        cameraRestartToken++
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Text("ADV • ${lens.mmLabel}", color = if (selected) Color.Black else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        itemsIndexed(advancedCamera2Entries, key = { _, entry -> "advanced-camera2:" + entry.cameraId }) { _, entry ->
-                            val selected = selectedCamera2LensId == entry.cameraId
-                            val label = cameraLensNames["camera2:" + entry.cameraId]?.takeIf { it.isNotBlank() }
-                                ?: camera2LensDisplayLabel(entry)
-                            Box(
-                                Modifier.clip(RoundedCornerShape(5.dp))
-                                    .background(if (selected) NeonLime else Color(0xFF17171B))
-                                    .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
-                                    .clickable {
-                                        selectedCamera2LensId = entry.cameraId
-                                        useCamera2DiscoveredLens = false
-                                        cameraXDiscoveryFailure = false
-                                        discoveredLensTestStatus = "TEST"
-                                        showLensPicker = false
-                                        cameraRestartToken++
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Text("ADV • $label", color = if (selected) Color.Black else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    itemsIndexed(selectableCamera2Entries, key = { _, entry -> "camera2:" + entry.cameraId }) { _, entry ->
-                        val selected = selectedCamera2LensId == entry.cameraId
-                        val label = cameraLensNames["camera2:" + entry.cameraId]?.takeIf { it.isNotBlank() }
-                            ?: camera2LensDisplayLabel(entry)
-                        Box(
-                            Modifier.clip(RoundedCornerShape(5.dp))
-                                .background(if (selected) NeonLime else Color(0xFF17171B))
-                                .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
-                                .clickable {
-                                    if (isRecording) {
-                                        resumeAfterLensSwitch = true
-                                        stopClipRecording()
-                                    }
-                                    selectedCamera2LensId = entry.cameraId
-                                    useCamera2DiscoveredLens = false
-                                    cameraXDiscoveryFailure = false
-                                    discoveredLensTestStatus = "TEST"
-                                    activeRecording?.stop()
-                                    activeRecording = null
-                                    isRecording = false
-                                    camera = null
-                                    videoCapture = null
-                                    imageCapture = null
-                                    showLensPicker = false
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(label, color = if (selected) Color.Black else TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
