@@ -563,12 +563,15 @@ internal class Camera2LensCaptureController(
                 runCatching { currentRecorder?.reset(); currentRecorder?.release() }
             }
             if (file != null && file.exists() && file.length() > 0L) {
+                val outputVlogMode = activeVlogMode
+                val outputLandscape = activeVideoLandscape
+                val outputCameraId = selectedId ?: "camera"
                 val originalCopy = if (saveOriginalVideo) {
                     File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) }
                 } else null
                 processRecordedVideoFile(context, file, videoFilter, videoAdjustments) { graded, gradeMessage ->
-                    val saved = saveVideo(file, selectedId ?: "camera", activeVlogMode, activeVideoLandscape)
-                    val originalSaved = originalCopy?.let { saveVideo(it, selectedId ?: "camera", activeVlogMode, activeVideoLandscape) } ?: true
+                    val saved = saveVideo(file, outputCameraId, outputVlogMode, outputLandscape)
+                    val originalSaved = originalCopy?.let { saveVideo(it, outputCameraId, outputVlogMode, outputLandscape) } ?: true
                     file.delete()
                     originalCopy?.delete()
                     if (saved && originalSaved) onVideoSaved(true, if (originalCopy != null) "Graded video and original saved to DCIM/Izzy Cam" else "Graded video saved to DCIM/Izzy Cam")
