@@ -3385,15 +3385,35 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 }
 
 
-private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? = try {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        context.contentResolver.loadThumbnail(item.uri, android.util.Size(1600, 1600), null)
-    } else if (item.mimeType.startsWith("video/")) {
-        MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
-    } else {
-        MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Images.Thumbnails.MINI_KIND, null)
+private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? {
+    val stored = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.contentResolver.loadThumbnail(item.uri, android.util.Size(1600, 1600), null)
+        } else if (item.mimeType.startsWith("video/")) {
+            MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
+        } else {
+            MediaStore.Images.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Images.Thumbnails.MINI_KIND, null)
+        }
+    }.getOrNull()
+    if (stored != null) return stored
+    if (item.mimeType.startsWith("video/")) {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, item.uri)
+            retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (_: Exception) { null } finally { runCatching { retriever.release() } }
     }
-} catch (_: Exception) { null }
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = android.graphics.ImageDecoder.createSource(context.contentResolver, item.uri)
+            android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val scale = minOf(1f, 1600f / maxOf(info.size.width, info.size.height).toFloat())
+                decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1),
+                    (info.size.height * scale).roundToInt().coerceAtLeast(1))
+            }
+        } else context.contentResolver.openInputStream(item.uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+}
 
 private fun loadFullGalleryImage(context: Context, uri: Uri): Bitmap? = try {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
