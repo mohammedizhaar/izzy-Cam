@@ -2922,6 +2922,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         importedClips.addAll(restored.map { MomentClip(it) })
         momentsPreferences.edit().putStringSet("imported_clip_uris", restored.map { it.uri.toString() }.toSet()).apply()
     }
+    var selectedClipIndex by remember { mutableIntStateOf(-1) }
     val removedClipUris = remember {
         mutableStateListOf<String>().apply {
             addAll(momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty())
@@ -2930,7 +2931,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var draggingClipUri by remember { mutableStateOf<String?>(null) }
     var dragRemainderPx by remember { mutableFloatStateOf(0f) }
     fun persistMomentClipOrder() {
-        momentsPreferences.edit().putStringSet("clip_order", clips.map { it.media.uri.toString() }.toSet()).apply()
+        momentsPreferences.edit().putString("clip_order", clips.joinToString("\n") { it.media.uri.toString() }).apply()
     }
     fun moveMomentClip(from: Int, to: Int) {
         if (from !in clips.indices || to !in clips.indices || from == to) return
@@ -2975,14 +2976,13 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
-        val savedOrder = momentsPreferences.getStringSet("clip_order", emptySet()).orEmpty()
+        val savedOrder = momentsPreferences.getString("clip_order", "").orEmpty().lines().filter { it.isNotBlank() }
         val orderIndex = savedOrder.withIndex().associate { it.value to it.index }
         val ordered = refreshed.sortedWith(compareBy<MomentClip> { orderIndex[it.media.uri.toString()] ?: Int.MAX_VALUE }
             .thenBy { it.media.dateAdded })
         clips.clear()
         clips.addAll(ordered)
     }
-    var selectedClipIndex by remember { mutableIntStateOf(-1) }
     val selectedClip = clips.getOrNull(selectedClipIndex)
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
