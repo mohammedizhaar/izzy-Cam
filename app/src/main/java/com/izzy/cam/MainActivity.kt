@@ -2022,13 +2022,13 @@ fun VwfndrVueCameraApp() {
                             camera2TextureView.apply {
                                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                     override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                        selectedCamera2LensId?.let { camera2Controller.open(it, this@apply) }
+                                        if (useCamera2DiscoveredLens) selectedCamera2LensId?.let { camera2Controller.open(it, this@apply) }
                                     }
                                     override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
                                     override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
                                     override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
                                 }
-                                selectedCamera2LensId?.let { id ->
+                                if (useCamera2DiscoveredLens) selectedCamera2LensId?.let { id ->
                                     if (isAvailable) camera2Controller.open(id, this)
                                 }
                             }
