@@ -1010,8 +1010,16 @@ fun VwfndrVueCameraApp() {
         it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK &&
             it.cameraId !in disabledCamera2Ids && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
-    val selectableCamera2Entries = discoveredCamera2Entries.filterNot(::isAdvancedCamera2Entry)
-    val advancedCamera2Entries = discoveredCamera2Entries.filter(::isAdvancedCamera2Entry)
+    val camera2LensControlEntries = camera2DiscoveryReport.entries.filter {
+        camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
+            it.facing == CameraCharacteristics.LENS_FACING_BACK && !isAdvancedCamera2Entry(it) &&
+            allLensOptions.none { lens -> lens.cameraId == it.cameraId }
+    }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
+    val selectableCamera2Entries = camera2LensControlEntries.filter { it.cameraId !in disabledCamera2Ids }
+    val advancedCamera2Entries = camera2DiscoveryReport.entries.filter {
+        camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
+            it.facing == CameraCharacteristics.LENS_FACING_BACK && isAdvancedCamera2Entry(it)
+    }.distinctBy { it.cameraId).sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
     var cameraSensorNames by remember {
         mutableStateOf(runCatching {
             val json = JSONObject(lensPreferences.getString("camera_sensor_names", "{}") ?: "{}")
@@ -1024,14 +1032,27 @@ fun VwfndrVueCameraApp() {
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
-    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys && !it.isMacro }
+    val cameraXLensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys && !it.isMacro }
         .map { lens ->
             cameraLensNames[lensPreferenceKey(lens)]?.takeIf { it.isNotBlank() }
                 ?.let { customName -> lens.copy(mmLabel = customName) } ?: lens
         }
-        .take(5)
-        .ifEmpty { allLensOptions.filterNot { it.isMacro }.take(1).ifEmpty { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) } }
-    // One compact list (maximum five), with Front included as an ordinary selectable lens.
+    val camera2EnabledLensOptions = selectableCamera2Entries.map { entry ->
+        DetectedLens(
+            cameraId = entry.cameraId,
+            mmLabel = cameraLensNames["camera2:${entry.cameraId}"]?.takeIf { it.isNotBlank() }
+                ?: camera2LensDisplayLabel(entry),
+            subLabel = "CAMERA2 • ID ${entry.cameraId}",
+            isFront = false,
+            isMacro = false,
+            useDirectIdFilter = true,
+            opticalFocalLengthMm = entry.focalLengthsMm.firstOrNull() ?: 0f
+        )
+    }
+    val lensOptions = (cameraXLensOptions + camera2EnabledLensOptions)
+        .distinctBy { lensPreferenceKey(it) }
+        .ifEmpty { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
+    // Every enabled, eligible lens has its own discrete slider position.
     val normalLensOptions = lensOptions
     var lensIdx by remember { mutableIntStateOf(0) }
 
@@ -2558,6 +2579,7 @@ fun VwfndrVueCameraApp() {
                 cameraXInventory = cameraXInventory,
                 cameraXPhysicalInventory = cameraXPhysicalInventory,
                 camera2DiscoveryReport = camera2DiscoveryReport,
+                camera2LensControlEntries = camera2LensControlEntries,
                 camera2DiscoveryEnabled = camera2DiscoveryEnabled,
                 onToggleCamera2Discovery = { enabled ->
                     camera2DiscoveryEnabled = enabled
@@ -3715,6 +3737,7 @@ fun CameraSettingsPage(
     cameraXInventory: List<String>,
     cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
     camera2DiscoveryReport: Camera2DiscoveryReport,
+    camera2LensControlEntries: List<Camera2DiscoveryEntry>,
     camera2DiscoveryEnabled: Boolean,
     onToggleCamera2Discovery: (Boolean) -> Unit,
     disabledCamera2Ids: Set<String>,
@@ -4038,6 +4061,28 @@ fun CameraSettingsPage(
                         ) {
                             Text("ID ${lens.physicalCameraId ?: lens.cameraId}", color = TextDim, fontSize = 9.sp)
                             Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                if (camera2LensControlEntries.isNotEmpty()) {
+                    Text("ADDITIONAL CAMERA2 LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("Enable a discovered lens to add it to the viewfinder lens slider. Macro and depth remain in Advanced discovery only.", color = TextDim, fontSize = 10.sp)
+                    camera2LensControlEntries.forEach { entry ->
+                        val enabled = entry.cameraId !in disabledCamera2Ids
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
+                                .clickable { onToggleCamera2Id(entry.cameraId) }.padding(13.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("${camera2LensDisplayLabel(entry)} • ID ${entry.cameraId}", color = if (enabled) TextBright else TextDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Camera2 additional lens", color = TextDim, fontSize = 9.sp)
+                            }
+                            Text(if (enabled) "ON" else "OFF",
+                                color = if (enabled) NeonLime else TextDim,
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.border(1.dp, if (enabled) NeonLime else GridLine, RoundedCornerShape(5.dp)).padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     }
                 }
