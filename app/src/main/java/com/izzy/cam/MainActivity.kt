@@ -83,9 +83,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -2910,6 +2907,7 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
@@ -3447,34 +3445,29 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                     Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp)
                 }
             } else {
-                LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Fixed(2),
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 9.dp, end = 9.dp, top = 2.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    verticalItemSpacing = 9.dp
+                    contentPadding = PaddingValues(0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     itemsIndexed(
                         media,
                         key = { _, item -> item.uri.toString() }
-                    ) { index, item ->
+                    ) { _, item ->
                         val thumbnail by produceState<Bitmap?>(null, item.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, item) }
                         }
-                        val ratio = when (index % 7) {
-                            0 -> 0.88f
-                            1 -> 1.12f
-                            2 -> 0.96f
-                            3 -> 0.78f
-                            4 -> 1.18f
-                            5 -> 0.92f
-                            else -> 1.04f
-                        }
+                        // The thumbnail carries the media's display orientation, including
+                        // rotation-corrected video thumbnails. Each item keeps its own shape.
+                        val ratio = thumbnail?.let {
+                            (it.width.toFloat() / it.height.coerceAtLeast(1)).coerceIn(0.45f, 2.2f)
+                        } ?: 1f
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(ratio)
-                                .clip(RoundedCornerShape(21.dp))
                                 .background(CellSurface)
                                 .clickable { selectedItem = item },
                             contentAlignment = Alignment.Center
