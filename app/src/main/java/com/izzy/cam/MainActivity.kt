@@ -3637,12 +3637,14 @@ fun CameraSettingsPage(
                     { onToggleCamera2Discovery(!camera2DiscoveryEnabled) }
                 )
                 Text("DISCOVERY RESULTS • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                SettingsChoiceRow(
-                    "rescan Camera2 inventory",
-                    "${camera2DiscoveryReport.advertisedCameraIds.size} ADVERTISED • ${camera2DiscoveryReport.physicalChildIds.size} PHYSICAL",
-                    "RUN READ-ONLY SCAN",
-                    onRescanCamera2
-                )
+                if (camera2DiscoveryEnabled) {
+                    SettingsChoiceRow(
+                        "rescan Camera2 inventory",
+                        "${camera2DiscoveryReport.advertisedCameraIds.size} ADVERTISED • ${camera2DiscoveryReport.physicalChildIds.size} PHYSICAL",
+                        "RUN READ-ONLY SCAN",
+                        onRescanCamera2
+                    )
+                }
                 if (camera2DiscoveryReport.entries.isEmpty()) {
                     Text("No Camera2 characteristics were returned.", color = TextDim, fontSize = 10.sp)
                 } else {
