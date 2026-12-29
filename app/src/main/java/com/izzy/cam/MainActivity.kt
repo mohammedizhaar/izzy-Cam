@@ -3139,7 +3139,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             }
 
             Box(
-                Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 6.dp)
+                Modifier.fillMaxWidth().weight(1f)
+                    .padding(horizontal = if (landscapeMoments) 10.dp else 16.dp, vertical = 5.dp)
                     .clip(RoundedCornerShape(12.dp)).background(Color(0xFF09090A)),
                 contentAlignment = Alignment.Center
             ) {
@@ -3155,14 +3156,20 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                     clips.isEmpty() -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("nothing captured today", color = TextBright, fontSize = 21.sp, fontWeight = FontWeight.Light)
-                            Text("Today's videos from your Izzy Cam gallery will appear here.", color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center)
+                            Text(
+                                if (momentDay == "CUSTOM") "choose clips for your custom cut" else if (momentDay == "YESTERDAY") "nothing captured yesterday" else "nothing captured today",
+                                color = TextBright, fontSize = 21.sp, fontWeight = FontWeight.Light
+                            )
+                            Text(
+                                if (momentDay == "CUSTOM") "Import one or more videos to begin editing." else "Only ${if (landscapeMoments) "landscape" else "portrait"} clips from ${momentDay.lowercase()} are shown here.",
+                                color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center
+                            )
                         }
                     }
                     isBuilding -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("putting today together…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
-                            Text("Preparing today's full cut", color = TextDim, fontSize = 10.sp)
+                            Text("putting ${momentDay.lowercase()} together…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
+                            Text("Preparing the ${if (landscapeMoments) "landscape" else "portrait"} cut", color = TextDim, fontSize = 10.sp)
                         }
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
@@ -3190,7 +3197,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             scope.launch {
                                 val saved = withContext(Dispatchers.IO) { saveMomentsVideoToGallery(context, source) }
                                 isExporting = false
-                                Toast.makeText(context, if (saved) "Today's Moments exported to Movies/Izzy Cam/Moments" else "Export failed", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, if (saved) "${momentDay.lowercase().replaceFirstChar { it.uppercase() }} Moments exported to Movies/Izzy Cam/Moments" else "Export failed", Toast.LENGTH_LONG).show()
                             }
                         }
                         .padding(horizontal = 18.dp, vertical = 11.dp),
@@ -3212,11 +3219,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             }
 
             if (clips.isEmpty()) {
-                Text("No clips selected for today's cut.", color = TextDim, fontSize = 11.sp,
+                Text(if (momentDay == "CUSTOM") "Import clips to build your custom cut." else "No clips selected for ${momentDay.lowercase()}'s cut.", color = TextDim, fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp))
             } else {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(154.dp).padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (landscapeMoments) 136.dp else 154.dp).padding(bottom = 8.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
