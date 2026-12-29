@@ -2041,8 +2041,14 @@ fun VwfndrVueCameraApp() {
                     )
                 }
                 if (isRecording && !isTimelapseRecording && recordingMode == "NORMAL") {
+                    val landscapeTimerRotation = if (physicalOrientationDegrees in 45..134) 90f else -90f
                     Box(
-                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                        Modifier.align(
+                            if (isLandscapeShooting) {
+                                if (landscapeTimerRotation > 0f) Alignment.CenterEnd else Alignment.CenterStart
+                            } else Alignment.TopCenter
+                        )
+                            .then(if (isLandscapeShooting) Modifier.padding(horizontal = 14.dp).graphicsLayer(rotationZ = -landscapeTimerRotation) else Modifier.padding(top = 14.dp))
                             .clip(CircleShape)
                             .background(NeonLime)
                             .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -3119,9 +3125,16 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
 
-    Box(
-        Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()
-    ) {
+    var landscapeMoments by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+        val pageWidth = maxWidth
+        val pageHeight = maxHeight
+        Box(
+            Modifier.align(Alignment.Center).then(
+                if (landscapeMoments) Modifier.requiredSize(pageHeight, pageWidth).graphicsLayer(rotationZ = 90f)
+                else Modifier.fillMaxSize()
+            )
+        ) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -3132,7 +3145,13 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     Text("Moments", color = NeonLime, fontSize = 34.sp, fontWeight = FontWeight.Light)
                     Text(todayLabel.uppercase(), color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
-                CameraReturnIcon(onClick = onClose)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(CellSurface).clickable { landscapeMoments = !landscapeMoments },
+                        contentAlignment = Alignment.Center) {
+                        Text(if (landscapeMoments) "↶" else "↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                    }
+                    CameraReturnIcon(onClick = onClose)
+                }
             }
 
             Box(
@@ -3320,6 +3339,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
                 Text("Drag either edge to trim. The preview above plays this clip.", color = TextDim, fontSize = 9.sp)
             }
+        }
         }
     }
 }
