@@ -3116,34 +3116,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             )
         ) {
         Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("Moments", color = NeonLime, fontSize = 30.sp, fontWeight = FontWeight.Light)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
-                            val selected = momentDay == period
-                            Text(period, color = if (selected) Color.Black else TextBright,
-                                fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                    .background(if (selected) NeonLime else CellSurface)
-                                    .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) }
-                                    .padding(horizontal = 9.dp, vertical = 7.dp))
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(CellSurface).clickable { landscapeMoments = !landscapeMoments },
-                        contentAlignment = Alignment.Center) {
-                        Text(if (landscapeMoments) "↶" else "↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
-                    }
-                    CameraReturnIcon(onClick = onClose)
-                }
-            }
-
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .padding(horizontal = if (landscapeMoments) 10.dp else 16.dp, vertical = 5.dp)
@@ -3179,6 +3151,33 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         }
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
+                }
+                Row(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Moments", color = NeonLime, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
+                                val selected = momentDay == period
+                                Text(period, color = if (selected) Color.Black else TextBright,
+                                    fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                        .background(if (selected) NeonLime else Color.Black.copy(alpha = 0.72f))
+                                        .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) }
+                                        .padding(horizontal = 9.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.72f))
+                            .clickable { landscapeMoments = !landscapeMoments }, contentAlignment = Alignment.Center) {
+                            Text(if (landscapeMoments) "↶" else "↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                        }
+                        CameraReturnIcon(onClick = onClose)
+                    }
                 }
             }
 
@@ -3229,7 +3228,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp))
             } else {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(if (landscapeMoments) 136.dp else 154.dp).padding(bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().height(174.dp).padding(bottom = 4.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
@@ -3238,7 +3237,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
                         Column(
-                            Modifier.width(156.dp)
+                            Modifier.width(88.dp)
                                 .zIndex(if (draggingClipUri == clip.media.uri.toString()) 2f else 0f)
                                 .graphicsLayer {
                                     val lifted = draggingClipUri == clip.media.uri.toString()
@@ -3283,7 +3282,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 },
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Box(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
+                            Box(Modifier.fillMaxWidth().height(156.dp).background(Color.Black)) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
