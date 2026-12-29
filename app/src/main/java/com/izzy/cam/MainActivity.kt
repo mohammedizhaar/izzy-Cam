@@ -1338,11 +1338,12 @@ fun VwfndrVueCameraApp() {
         }
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
+        val videoFolder = if (recordingMode == "NORMAL") "Normal" else if (isLandscapeShooting) "Landscape" else "Portrait"
         val legacyDir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            if (recordingMode == "VLOG") "Izzy Cam/VLOG" else "Izzy Cam"
+            "Izzy Cam/$videoFolder"
         ).apply { if (!exists()) mkdirs() }
-        val relativeVideoPath = if (recordingMode == "VLOG") "DCIM/Izzy Cam/VLOG" else "DCIM/Izzy Cam"
+        val relativeVideoPath = "DCIM/Izzy Cam/$videoFolder"
         val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
@@ -2692,8 +2693,9 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     }
     val izzyFolder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
     collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "image/jpeg")
-    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "video/mp4")
-    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/VLOG/", File(izzyFolder, "VLOG"), "video/mp4")
+    listOf("VLOG", "Portrait", "Landscape", "Normal").forEach { folder ->
+        collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/$folder/", File(izzyFolder, folder), "video/mp4")
+    }
     collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/Timelapse/", File(izzyFolder, "Timelapse"), "video/mp4")
     return result.distinctBy { it.uri.toString() }.sortedByDescending { it.dateAdded }
 }
