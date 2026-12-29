@@ -8,7 +8,6 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
-import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -56,6 +55,7 @@ internal class Camera2LensCaptureController(
     @Volatile private var manualPhotoMode: Boolean = false
     private var activeVideo = false
     private var activeVlogMode = true
+    private var activeVideoLandscape = false
     @Volatile private var pendingFrameCallback: ((ByteArray?) -> Unit)? = null
     @Volatile private var photoFilter: FilmFilter = FilmFilter.NATURAL
     @Volatile private var photoAdjustments: FilmLookAdjustments = FilmLookAdjustments()
@@ -457,6 +457,8 @@ internal class Camera2LensCaptureController(
                 } else {
                     (sensorOrientation - deviceOrientation + 360) % 360
                 }
+                val rotatesVideo = orientationHint == 90 || orientationHint == 270
+                activeVideoLandscape = if (rotatesVideo) size.height > size.width else size.width > size.height
                 val selectedAspect = String.format(
                     Locale.US, "%.2f:1",
                     longEdge(size).toFloat() / shortEdge(size).coerceAtLeast(1)
@@ -565,8 +567,8 @@ internal class Camera2LensCaptureController(
                     File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) }
                 } else null
                 processRecordedVideoFile(context, file, videoFilter, videoAdjustments) { graded, gradeMessage ->
-                    val saved = saveVideo(file, selectedId ?: "camera", activeVlogMode)
-                    val originalSaved = originalCopy?.let { saveVideo(it, selectedId ?: "camera", activeVlogMode) } ?: true
+                    val saved = saveVideo(file, selectedId ?: "camera", activeVlogMode, activeVideoLandscape)
+                    val originalSaved = originalCopy?.let { saveVideo(it, selectedId ?: "camera", activeVlogMode, activeVideoLandscape) } ?: true
                     file.delete()
                     originalCopy?.delete()
                     if (saved && originalSaved) onVideoSaved(true, if (originalCopy != null) "Graded video and original saved to DCIM/Izzy Cam" else "Graded video saved to DCIM/Izzy Cam")
@@ -580,22 +582,10 @@ internal class Camera2LensCaptureController(
         }
     }
 
-    private fun saveVideo(source: File, id: String, vlogMode: Boolean): Boolean {
+    private fun saveVideo(source: File, id: String, vlogMode: Boolean, landscape: Boolean): Boolean {
         var uri: Uri? = null
         return try {
-            val outputFolder = if (!vlogMode) {
-                "Normal"
-            } else {
-                val retriever = MediaMetadataRetriever()
-                val landscape = try {
-                    retriever.setDataSource(source.absolutePath)
-                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-                    if (rotation == 90 || rotation == 270) height > width else width > height
-                } finally { runCatching { retriever.release() } }
-                if (landscape) "Landscape" else "Portrait"
-            }
+            val outputFolder = if (!vlogMode) "Normal" else if (landscape) "Landscape" else "Portrait"
             val name = "IZZY_CAM2_${id}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
