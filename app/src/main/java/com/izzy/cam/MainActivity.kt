@@ -1019,14 +1019,15 @@ fun VwfndrVueCameraApp() {
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
-    val advancedCameraXLenses = allLensOptions.filter { it.isMacro && lensPreferenceKey(it) !in disabledLensKeys }
-    val lensOptions = allLensOptions.filter { !it.isMacro && lensPreferenceKey(it) !in disabledLensKeys }
+    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
         .map { lens ->
             cameraLensNames[lensPreferenceKey(lens)]?.takeIf { it.isNotBlank() }
                 ?.let { customName -> lens.copy(mmLabel = customName) } ?: lens
         }
-        .ifEmpty { allLensOptions.filterNot { it.isMacro }.take(1) }
-    var lensIdx by remember { mutableIntStateOf(0) }
+        .ifEmpty { allLensOptions.take(1) }
+    val normalLensOptions = lensOptions.filterNot { it.isMacro }
+    val advancedCameraXLenses = lensOptions.filter { it.isMacro }
+    var lensIdx by remember { mutableIntStateOf(lensOptions.indexOfFirst { !it.isMacro }.coerceAtLeast(0)) }
 
     var activeFilter by remember {
         mutableStateOf(runCatching { FilmFilter.valueOf(lensPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name) }.getOrDefault(FilmFilter.NATURAL))
@@ -2373,8 +2374,9 @@ fun VwfndrVueCameraApp() {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    itemsIndexed(lensOptions, key = { index, lens -> "cameraX:" + index + ":" + lens.cameraId + ":" + lens.physicalCameraId.orEmpty() }) { index, lens ->
-                        val selected = selectedCamera2LensId == null && lensIdx == index
+                    itemsIndexed(normalLensOptions, key = { _, lens -> "cameraX:" + lens.cameraId + ":" + lens.physicalCameraId.orEmpty() }) { _, lens ->
+                        val actualLensIndex = lensOptions.indexOf(lens).coerceAtLeast(0)
+                        val selected = selectedCamera2LensId == null && lensIdx == actualLensIndex
                         Box(
                             Modifier.clip(RoundedCornerShape(5.dp))
                                 .background(if (selected) NeonLime else Color(0xFF17171B))
@@ -2385,7 +2387,7 @@ fun VwfndrVueCameraApp() {
                                         stopClipRecording()
                                     }
                                     selectedCamera2LensId = null
-                                    lensIdx = index
+                                    lensIdx = actualLensIndex
                                     showLensPicker = false
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -2415,7 +2417,7 @@ fun VwfndrVueCameraApp() {
                                     .clickable {
                                         selectedCamera2LensId = null
                                         useCamera2DiscoveredLens = false
-                                        lensIdx = allLensOptions.indexOf(lens).coerceAtLeast(0)
+                                        lensIdx = lensOptions.indexOf(lens).coerceAtLeast(0)
                                         showLensPicker = false
                                         cameraRestartToken++
                                     }
