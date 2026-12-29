@@ -1681,11 +1681,12 @@ fun VwfndrVueCameraApp() {
                 return@LaunchedEffect
             }
 
+        val discoveredId = selectedCamera2LensId?.takeIf { !useCamera2DiscoveredLens }
         val previewRatio = AspectRatio.RATIO_16_9
         val previewBuilder = Preview.Builder()
             .setTargetAspectRatio(previewRatio)
         Camera2Interop.Extender(previewBuilder).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            if (discoveredId == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
                 setPhysicalCameraId(currentLens.physicalCameraId)
             }
             setCaptureRequestOption(
@@ -1718,7 +1719,7 @@ fun VwfndrVueCameraApp() {
         val videoBuilder = VideoCapture.Builder(recorder)
             .setTargetFrameRate(Range(currentFps, currentFps))
         Camera2Interop.Extender(videoBuilder).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            if (discoveredId == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
                 setPhysicalCameraId(currentLens.physicalCameraId)
             }
             setCaptureRequestOption(
@@ -1743,7 +1744,7 @@ fun VwfndrVueCameraApp() {
         // are attached to ImageCapture. Rear physical-lens routing remains unchanged.
         if (!currentLens.isFront) {
             Camera2Interop.Extender(stillBuilder).apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+                if (discoveredId == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
                     setPhysicalCameraId(currentLens.physicalCameraId)
                 }
                 setCaptureRequestOption(
@@ -1756,7 +1757,6 @@ fun VwfndrVueCameraApp() {
         val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
         imageCapture = stillCapture
 
-        val discoveredId = selectedCamera2LensId?.takeIf { !useCamera2DiscoveredLens }
         val selector = if (discoveredId != null) {
             CameraSelector.Builder()
                 .addCameraFilter(CameraFilter { cameraInfos: List<CameraInfo> ->
