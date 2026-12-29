@@ -1020,15 +1020,16 @@ fun VwfndrVueCameraApp() {
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
-    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
+    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys && !it.isMacro }
         .map { lens ->
             cameraLensNames[lensPreferenceKey(lens)]?.takeIf { it.isNotBlank() }
                 ?.let { customName -> lens.copy(mmLabel = customName) } ?: lens
         }
-        .ifEmpty { allLensOptions.take(1) }
-    // Keep the normal selector compact: at most five non-macro lenses, including Front.
-    val normalLensOptions = lensOptions.filterNot { it.isMacro }.take(5)
-    var lensIdx by remember { mutableIntStateOf(normalLensOptions.indexOfFirst { !it.isFront }.coerceAtLeast(0)) }
+        .take(5)
+        .ifEmpty { allLensOptions.filterNot { it.isMacro }.take(1).ifEmpty { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) } }
+    // One compact list (maximum five), with Front included as an ordinary selectable lens.
+    val normalLensOptions = lensOptions
+    var lensIdx by remember { mutableIntStateOf(0) }
 
     var activeFilter by remember {
         mutableStateOf(runCatching { FilmFilter.valueOf(lensPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name) }.getOrDefault(FilmFilter.NATURAL))
