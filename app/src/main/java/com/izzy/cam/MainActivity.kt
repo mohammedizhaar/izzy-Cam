@@ -4139,7 +4139,8 @@ fun DirectRulerSlider(
 
                     fun updateFromX(x: Float) {
                         val norm = ((x - padPx) / usableW).coerceIn(0f, 1f)
-                        val detent = (norm * detentCount).roundToInt()\n                        val snappedNorm = detent.toFloat() / detentCount.coerceAtLeast(1)
+                        val detent = (norm * detentCount).roundToInt()
+                        val snappedNorm = detent.toFloat() / detentCount.coerceAtLeast(1)
                         if (detent != lastDetent) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             lastDetent = detent
