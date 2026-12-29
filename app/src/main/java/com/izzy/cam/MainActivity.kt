@@ -2179,6 +2179,7 @@ fun VwfndrVueCameraApp() {
                     DialTarget.LENS -> normalLensOptions.lastOrNull()?.let { if (it.isFront) "FRONT" else it.mmLabel } ?: "AUTO"
                 },
                 value = activeDialValue,
+                detentCount = if (activeDialTarget == DialTarget.LENS) (normalLensOptions.size - 1).coerceAtLeast(1) else 24,
                 onValueChange = { next ->
                     when (activeDialTarget) {
                         DialTarget.SHUTTER -> speedNorm = next
@@ -4068,12 +4069,13 @@ fun DirectRulerSlider(
     minLabel: String,
     maxLabel: String,
     value: Float,
+    detentCount: Int = 24,
     onValueChange: (Float) -> Unit,
     onDoubleTap: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val currentOnValueChange by rememberUpdatedState(onValueChange)
-    var lastDetent by remember { mutableIntStateOf((value * 24).roundToInt()) }
+    var lastDetent by remember(detentCount) { mutableIntStateOf((value * detentCount).roundToInt()) }
 
     Box(
         modifier = Modifier
@@ -4092,12 +4094,12 @@ fun DirectRulerSlider(
 
                     fun updateFromX(x: Float) {
                         val norm = ((x - padPx) / usableW).coerceIn(0f, 1f)
-                        val detent = (norm * 24).roundToInt()
+                        val detent = (norm * detentCount).roundToInt()\n                        val snappedNorm = detent.toFloat() / detentCount.coerceAtLeast(1)
                         if (detent != lastDetent) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             lastDetent = detent
                         }
-                        currentOnValueChange(norm)
+                        currentOnValueChange(snappedNorm)
                     }
 
                     down.consume()
@@ -4125,7 +4127,7 @@ fun DirectRulerSlider(
             val thumbX = trackStart + value.coerceIn(0f, 1f) * trackW
             val centerY = size.height * 0.62f
 
-            val totalTicks = 24
+            val totalTicks = detentCount.coerceAtLeast(1)
             for (i in 0..totalTicks) {
                 val tx = trackStart + (i.toFloat() / totalTicks) * trackW
                 val isMajor = i % 6 == 0
