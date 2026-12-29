@@ -3042,7 +3042,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 fontSize = 9.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.clip(RoundedCornerShape(6.dp))
                                     .background(if (selected) NeonLime else CellSurface)
-                                    .clickable { momentDay = period }
+                                    .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) }
                                     .padding(horizontal = 9.dp, vertical = 7.dp))
                         }
                     }
@@ -3142,12 +3142,12 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         val thumb by produceState<Bitmap?>(null, clip.media.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
-                        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Box(Modifier.fillMaxWidth().height(156.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
+                        Column(Modifier.width(156.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
-                                Text("TRIM", color = TextBright, fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                                Text("TRIM", color = TextBright, fontSize = 7.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
                                         .clickable {
                                         selectedClipIndex = index
