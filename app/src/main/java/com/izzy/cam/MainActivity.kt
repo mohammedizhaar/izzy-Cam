@@ -747,6 +747,9 @@ private fun focalLabel(mm: Float, fallback: String = "LENS"): String =
 private fun lensPreferenceKey(lens: DetectedLens): String =
     "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}|${lens.subLabel}|${lens.zoomRatio}"
 
+private fun camera2FallbackPreferenceKey(lens: DetectedLens): String =
+    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}"
+
 fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     val cameraIds = try {
@@ -1191,7 +1194,7 @@ fun VwfndrVueCameraApp() {
 
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
     LaunchedEffect(currentLens) {
-        val preferredForLens = lensPreferenceKey(currentLens) in camera2PreferredLensKeys
+        val preferredForLens = camera2FallbackPreferenceKey(currentLens) in camera2PreferredLensKeys
         if (preferredForLens && currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
             selectedCamera2LensId = currentLens.cameraId
             useCamera2DiscoveredLens = true
@@ -2105,7 +2108,7 @@ fun VwfndrVueCameraApp() {
                             if (useCamera2DiscoveredLens) "CAMERAX" else if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
                             color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
-                                val lensKey = lensPreferenceKey(currentLens)
+                                val lensKey = camera2FallbackPreferenceKey(currentLens)
                                 if (useCamera2DiscoveredLens) {
                                     camera2PreferredLensKeys = camera2PreferredLensKeys - lensKey
                                     lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
