@@ -951,12 +951,21 @@ fun VwfndrVueCameraApp() {
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
     var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }
     var camera2DiscoveryReport by remember { mutableStateOf(Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())) }
-    LaunchedEffect(context) {
+    var camera2DiscoveryEnabled by remember {
+        mutableStateOf(
+            context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
+                .getBoolean("camera2_lens_discovery_enabled", false)
+        )
+    }
+    LaunchedEffect(context, camera2DiscoveryEnabled) {
         val result = withContext(Dispatchers.IO) {
             val lenses = runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
             val hardware = runCatching { probeCameraHardware(context) }.getOrElse { emptyList() }
             val legacy = runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() }
-            val camera2 = runCatching { Camera2LensDiscoverer.discover(context) }.getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+            val camera2 = if (camera2DiscoveryEnabled) {
+                runCatching { Camera2LensDiscoverer.discover(context) }
+                    .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+            } else Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
             Triple(Triple(lenses, hardware, legacy), camera2, Unit)
         }
         allLensOptions = result.first.first
@@ -979,7 +988,7 @@ fun VwfndrVueCameraApp() {
     var disabledCamera2Ids by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", setOf("5"))?.toSet() ?: setOf("5"))
     }
-    val selectableCamera2Entries = camera2DiscoveryReport.entries.filter {
+    val selectableCamera2Entries = camera2DiscoveryReport.entries.filter { camera2DiscoveryEnabled &&
         it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK &&
             it.cameraId !in disabledCamera2Ids && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
@@ -2446,6 +2455,15 @@ fun VwfndrVueCameraApp() {
                 cameraXInventory = cameraXInventory,
                 cameraXPhysicalInventory = cameraXPhysicalInventory,
                 camera2DiscoveryReport = camera2DiscoveryReport,
+                camera2DiscoveryEnabled = camera2DiscoveryEnabled,
+                onToggleCamera2Discovery = { enabled ->
+                    camera2DiscoveryEnabled = enabled
+                    lensPreferences.edit().putBoolean("camera2_lens_discovery_enabled", enabled).apply()
+                    if (!enabled) {
+                        camera2DiscoveryReport = Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+                        selectedCamera2LensId = null
+                    }
+                },
                 disabledCamera2Ids = disabledCamera2Ids,
                 onToggleCamera2Id = { id ->
                     val next = if (id in disabledCamera2Ids) disabledCamera2Ids - id else disabledCamera2Ids + id
@@ -3465,6 +3483,8 @@ fun CameraSettingsPage(
     cameraXInventory: List<String>,
     cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
     camera2DiscoveryReport: Camera2DiscoveryReport,
+    camera2DiscoveryEnabled: Boolean,
+    onToggleCamera2Discovery: (Boolean) -> Unit,
     disabledCamera2Ids: Set<String>,
     onToggleCamera2Id: (String) -> Unit,
     onRescanCamera2: () -> Unit,
@@ -3605,11 +3625,18 @@ fun CameraSettingsPage(
                         }
                     }
                 }
-                Text("CAMERA2 DISCOVERY EXPERIMENT • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("CAMERA2 DISCOVERY • OPTIONAL ADVANCED FEATURE", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Read-only scan: advertised IDs, logical-camera physical children, and candidate IDs. Discovered standalone lenses can be selected from the main viewfinder.",
+                    "Camera2 discovery is off by default. Enable it only when a standard lens appears to be missing; discovery does not open cameras.",
                     color = TextDim, fontSize = 10.sp
                 )
+                SettingsChoiceRow(
+                    "Camera2 lens discovery",
+                    if (camera2DiscoveryEnabled) "ON" else "OFF",
+                    "SCAN FOR ADDITIONAL CAMERA MODULES",
+                    { onToggleCamera2Discovery(!camera2DiscoveryEnabled) }
+                )
+                Text("DISCOVERY RESULTS • ${camera2DiscoveryReport.entries.size} ENTRIES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 SettingsChoiceRow(
                     "rescan Camera2 inventory",
                     "${camera2DiscoveryReport.advertisedCameraIds.size} ADVERTISED • ${camera2DiscoveryReport.physicalChildIds.size} PHYSICAL",
