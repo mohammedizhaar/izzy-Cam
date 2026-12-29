@@ -452,7 +452,7 @@ private fun isAdvancedCamera2Entry(entry: Camera2DiscoveryEntry): Boolean {
         kotlin.math.hypot(entry.sensorWidthMm!!.toDouble(), entry.sensorHeightMm!!.toDouble()).toFloat()
     } else 0f
     val equivalent = if (focal > 0f && diagonal > 0f) focal * (43.27f / diagonal) else 0f
-    val macroLike = (entry.minimumFocusDistance ?: 0f) >= 5f && equivalent !in 1f..24f
+    val macroLike = (entry.minimumFocusDistance ?: 0f) >= 5f && equivalent in 24.1f..49.9f
     return hasDepthOutput || macroLike
 }
 
@@ -469,11 +469,13 @@ private fun camera2LensDisplayLabel(entry: Camera2DiscoveryEntry): String {
     val equivalent = if (focal > 0f && sensorDiagonal > 0f) {
         focal * (43.27f / sensorDiagonal)
     } else 0f
-    // A genuinely short 35mm-equivalent focal length is stronger UW evidence
-    // than minimum-focus distance alone, which OEMs sometimes report oddly.
+    // Prioritize explicit depth capability, then focal-length class. A short
+    // focus distance alone must not mislabel a telephoto camera as macro.
     return when {
+        entry.capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT) -> "DEPTH"
         equivalent in 1f..24f -> "UW"
-        (entry.minimumFocusDistance ?: 0f) >= 5f -> "MACRO"
+        equivalent in 24.1f..49.9f && (entry.minimumFocusDistance ?: 0f) >= 5f -> "MACRO"
+        equivalent >= 50f -> "TELE"
         focal > 0f -> "${focal}MM"
         else -> "CAM"
     }
@@ -2053,7 +2055,7 @@ fun VwfndrVueCameraApp() {
                     }
                 }
                 if (selectedCamera2LensId != null && !useCamera2DiscoveredLens &&
-                    selectedCamera2LensId !in cameraXConfirmedLensIds
+                    (cameraXDiscoveryFailure || selectedCamera2LensId !in cameraXConfirmedLensIds)
                 ) {
                     Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
