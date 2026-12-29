@@ -2707,6 +2707,7 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     }
     val izzyFolder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
     collect(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "image/jpeg")
+    collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/", izzyFolder, "video/mp4")
     listOf("VLOG", "Portrait", "Landscape", "Normal").forEach { folder ->
         collect(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "DCIM/Izzy Cam/$folder/", File(izzyFolder, folder), "video/mp4")
     }
