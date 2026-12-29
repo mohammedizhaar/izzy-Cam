@@ -445,6 +445,17 @@ fun PermissionGate() {
     }
 }
 
+private fun isAdvancedCamera2Entry(entry: Camera2DiscoveryEntry): Boolean {
+    val hasDepthOutput = entry.capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)
+    val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
+    val diagonal = if ((entry.sensorWidthMm ?: 0f) > 0f && (entry.sensorHeightMm ?: 0f) > 0f) {
+        kotlin.math.hypot(entry.sensorWidthMm!!.toDouble(), entry.sensorHeightMm!!.toDouble()).toFloat()
+    } else 0f
+    val equivalent = if (focal > 0f && diagonal > 0f) focal * (43.27f / diagonal) else 0f
+    val macroLike = (entry.minimumFocusDistance ?: 0f) >= 5f && equivalent !in 1f..24f
+    return hasDepthOutput || macroLike
+}
+
 private fun camera2LensDisplayLabel(entry: Camera2DiscoveryEntry): String {
     val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
     val sensorDiagonal = if (
@@ -988,10 +999,12 @@ fun VwfndrVueCameraApp() {
     var disabledCamera2Ids by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", setOf("5"))?.toSet() ?: setOf("5"))
     }
-    val selectableCamera2Entries = camera2DiscoveryReport.entries.filter { camera2DiscoveryEnabled &&
+    val discoveredCamera2Entries = camera2DiscoveryReport.entries.filter { camera2DiscoveryEnabled &&
         it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK &&
             it.cameraId !in disabledCamera2Ids && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
+    val selectableCamera2Entries = discoveredCamera2Entries.filterNot(::isAdvancedCamera2Entry)
+    val advancedCamera2Entries = discoveredCamera2Entries.filter(::isAdvancedCamera2Entry)
     var cameraSensorNames by remember {
         mutableStateOf(runCatching {
             val json = JSONObject(lensPreferences.getString("camera_sensor_names", "{}") ?: "{}")
@@ -1055,6 +1068,10 @@ fun VwfndrVueCameraApp() {
     var useCamera2DiscoveredLens by remember { mutableStateOf(false) }
     var discoveredLensTestStatus by remember { mutableStateOf("TEST") }
     var cameraXDiscoveryFailure by remember { mutableStateOf(false) }
+    var showAdvancedLensOptions by remember { mutableStateOf(false) }
+    var cameraXConfirmedLensIds by remember {
+        mutableStateOf(lensPreferences.getStringSet("camera_x_confirmed_lens_ids", emptySet())?.toSet() ?: emptySet())
+    }
     val usingCamera2DiscoveredLens = selectedCamera2LensId != null && useCamera2DiscoveredLens
     var showLensPicker by remember { mutableStateOf(false) }
     var cameraRestartToken by remember { mutableIntStateOf(0) }
@@ -2035,6 +2052,43 @@ fun VwfndrVueCameraApp() {
                         )
                     }
                 }
+                if (selectedCamera2LensId != null && !useCamera2DiscoveredLens &&
+                    selectedCamera2LensId !in cameraXConfirmedLensIds
+                ) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .border(1.dp, NeonLime.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text(
+                            if (cameraXDiscoveryFailure) "CAMERAX FAILED" else "TEST LENS • PHOTO + VIDEO",
+                            color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
+                            color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                useCamera2DiscoveredLens = true
+                                cameraRestartToken++
+                            }.padding(horizontal = 3.dp, vertical = 2.dp)
+                        )
+                        if (!cameraXDiscoveryFailure) {
+                            Text(
+                                "WORKS",
+                                color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    val id = selectedCamera2LensId ?: return@clickable
+                                    cameraXConfirmedLensIds = cameraXConfirmedLensIds + id
+                                    lensPreferences.edit().putStringSet("camera_x_confirmed_lens_ids", cameraXConfirmedLensIds).apply()
+                                }.padding(horizontal = 3.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 if (isTimelapseRecording) {
                     val elapsedSeconds = timelapseElapsedMs / 1000L
                     val elapsedLabel = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60L, elapsedSeconds % 60L)
@@ -2335,6 +2389,40 @@ fun VwfndrVueCameraApp() {
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(lens.mmLabel, color = if (selected) Color.Black else TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    item {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(5.dp))
+                                .background(if (showAdvancedLensOptions) NeonLime else Color(0xFF17171B))
+                                .border(1.dp, if (showAdvancedLensOptions) NeonLime else GridLine, RoundedCornerShape(5.dp))
+                                .clickable { showAdvancedLensOptions = !showAdvancedLensOptions }
+                                .padding(horizontal = 11.dp, vertical = 10.dp)
+                        ) {
+                            Text("ADVANCED ${if (showAdvancedLensOptions) "ON" else "+"}", color = if (showAdvancedLensOptions) Color.Black else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (showAdvancedLensOptions) {
+                        itemsIndexed(advancedCamera2Entries, key = { _, entry -> "advanced-camera2:" + entry.cameraId }) { _, entry ->
+                            val selected = selectedCamera2LensId == entry.cameraId
+                            val label = cameraLensNames["camera2:" + entry.cameraId]?.takeIf { it.isNotBlank() }
+                                ?: camera2LensDisplayLabel(entry)
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp))
+                                    .background(if (selected) NeonLime else Color(0xFF17171B))
+                                    .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
+                                    .clickable {
+                                        selectedCamera2LensId = entry.cameraId
+                                        useCamera2DiscoveredLens = false
+                                        cameraXDiscoveryFailure = false
+                                        discoveredLensTestStatus = "TEST"
+                                        showLensPicker = false
+                                        cameraRestartToken++
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text("ADV • $label", color = if (selected) Color.Black else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                     itemsIndexed(selectableCamera2Entries, key = { _, entry -> "camera2:" + entry.cameraId }) { _, entry ->
