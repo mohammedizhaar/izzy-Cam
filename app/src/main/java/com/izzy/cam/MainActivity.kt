@@ -3017,6 +3017,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var landscapeMoments by remember { mutableStateOf(false) }
+    var momentDay by remember { mutableStateOf("TODAY") }
     BoxWithConstraints(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         val pageWidth = maxWidth
         val pageHeight = maxHeight
@@ -3032,9 +3033,19 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Moments", color = NeonLime, fontSize = 34.sp, fontWeight = FontWeight.Light)
-                    Text(todayLabel.uppercase(), color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Moments", color = NeonLime, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
+                            val selected = momentDay == period
+                            Text(period, color = if (selected) Color.Black else TextBright,
+                                fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) NeonLime else CellSurface)
+                                    .clickable { momentDay = period }
+                                    .padding(horizontal = 9.dp, vertical = 7.dp))
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(CellSurface).clickable { landscapeMoments = !landscapeMoments },
@@ -3082,7 +3093,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("TODAY'S CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(if (momentDay == "CUSTOM") "CUSTOM CUT" else momentDay + "'S " + (if (landscapeMoments) "LANDSCAPE" else "PORTRAIT") + " CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "${clips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC TOTAL",
                         color = TextDim, fontSize = 9.sp
@@ -3111,7 +3122,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("TODAY'S CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (momentDay == "CUSTOM") "CUSTOM CLIPS" else momentDay + "'S " + (if (landscapeMoments) "LANDSCAPE" else "PORTRAIT") + " CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text("+ IMPORT", color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable { importVideoLauncher.launch(arrayOf("video/*")) }.padding(horizontal = 8.dp, vertical = 5.dp))
