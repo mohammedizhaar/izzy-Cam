@@ -76,6 +76,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.animateItemPlacement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -115,6 +116,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -3237,19 +3239,33 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         }
                         Column(
                             Modifier.width(156.dp)
+                                .zIndex(if (draggingClipUri == clip.media.uri.toString()) 2f else 0f)
+                                .graphicsLayer {
+                                    val lifted = draggingClipUri == clip.media.uri.toString()
+                                    val scale = if (lifted) 1.045f else 1f
+                                    scaleX = scale
+                                    scaleY = scale
+                                    shadowElevation = if (lifted) 14.dp.toPx() else 0f
+                                }
+                                .animateItemPlacement()
                                 .pointerInput(clip.media.uri, clips.size) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = {
                                             draggingClipUri = clip.media.uri.toString()
                                             dragRemainderPx = 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         },
                                         onDrag = { change, amount ->
                                             change.consume()
                                             if (draggingClipUri != clip.media.uri.toString()) return@detectDragGesturesAfterLongPress
                                             dragRemainderPx += amount.x
-                                            val threshold = size.width * 0.55f
+                                            // Move one slot whenever the grabbed clip crosses the
+                                            // midpoint of its neighbour; animateItemPlacement()
+                                            // smoothly slides the surrounding thumbnails aside.
+                                            val threshold = size.width * 0.5f
                                             while (kotlin.math.abs(dragRemainderPx) >= threshold) {
                                                 val from = clips.indexOfFirst { it.media.uri == clip.media.uri }
+                                                if (from < 0) break
                                                 val direction = if (dragRemainderPx > 0f) 1 else -1
                                                 val to = (from + direction).coerceIn(0, clips.lastIndex)
                                                 if (from == to) {
@@ -3257,6 +3273,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                                     break
                                                 }
                                                 moveMomentClip(from, to)
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 dragRemainderPx -= direction * threshold
                                             }
                                         },
