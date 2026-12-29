@@ -1195,7 +1195,7 @@ fun VwfndrVueCameraApp() {
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
     LaunchedEffect(currentLens) {
         val preferredForLens = camera2FallbackPreferenceKey(currentLens) in camera2PreferredLensKeys
-        if (preferredForLens && currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+        if (preferredForLens && currentLens.useDirectIdFilter && currentLens.physicalCameraId == null && currentLens.cameraId.isNotBlank()) {
             selectedCamera2LensId = currentLens.cameraId
             useCamera2DiscoveredLens = true
             cameraXDiscoveryFailure = false
@@ -1818,7 +1818,7 @@ fun VwfndrVueCameraApp() {
             camera = null
             videoCapture = null
             imageCapture = null
-            if (!useCamera2DiscoveredLens && currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+            if (!useCamera2DiscoveredLens && currentLens.useDirectIdFilter && currentLens.physicalCameraId == null && currentLens.cameraId.isNotBlank()) {
                 selectedCamera2LensId = currentLens.cameraId
                 cameraXDiscoveryFailure = true
                 discoveredLensTestStatus = "CAMERAX FAILED"
