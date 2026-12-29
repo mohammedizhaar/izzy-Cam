@@ -1019,12 +1019,13 @@ fun VwfndrVueCameraApp() {
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
-    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
+    val advancedCameraXLenses = allLensOptions.filter { it.isMacro && lensPreferenceKey(it) !in disabledLensKeys }
+    val lensOptions = allLensOptions.filter { !it.isMacro && lensPreferenceKey(it) !in disabledLensKeys }
         .map { lens ->
             cameraLensNames[lensPreferenceKey(lens)]?.takeIf { it.isNotBlank() }
                 ?.let { customName -> lens.copy(mmLabel = customName) } ?: lens
         }
-        .ifEmpty { allLensOptions.take(1) }
+        .ifEmpty { allLensOptions.filterNot { it.isMacro }.take(1) }
     var lensIdx by remember { mutableIntStateOf(0) }
 
     var activeFilter by remember {
@@ -2405,6 +2406,24 @@ fun VwfndrVueCameraApp() {
                         }
                     }
                     if (showAdvancedLensOptions) {
+                        itemsIndexed(advancedCameraXLenses, key = { _, lens -> "advanced-cameraX:" + lensPreferenceKey(lens) }) { index, lens ->
+                            val selected = selectedCamera2LensId == null && currentLens == lens
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp))
+                                    .background(if (selected) NeonLime else Color(0xFF17171B))
+                                    .border(1.dp, if (selected) NeonLime else GridLine, RoundedCornerShape(5.dp))
+                                    .clickable {
+                                        selectedCamera2LensId = null
+                                        useCamera2DiscoveredLens = false
+                                        lensIdx = allLensOptions.indexOf(lens).coerceAtLeast(0)
+                                        showLensPicker = false
+                                        cameraRestartToken++
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text("ADV • ${lens.mmLabel}", color = if (selected) Color.Black else TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         itemsIndexed(advancedCamera2Entries, key = { _, entry -> "advanced-camera2:" + entry.cameraId }) { _, entry ->
                             val selected = selectedCamera2LensId == entry.cameraId
                             val label = cameraLensNames["camera2:" + entry.cameraId]?.takeIf { it.isNotBlank() }
