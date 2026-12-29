@@ -1141,6 +1141,7 @@ fun VwfndrVueCameraApp() {
     }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var normalRecordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var isStartingVideo by remember { mutableStateOf(false) }
     var resumeAfterLensSwitch by remember { mutableStateOf(false) }
     var clipProgress by remember { mutableFloatStateOf(0f) }
@@ -1620,6 +1621,19 @@ fun VwfndrVueCameraApp() {
     }
 
 
+    LaunchedEffect(isRecording, recordingMode, isTimelapseRecording) {
+        if (isRecording && !isTimelapseRecording && recordingMode == "NORMAL") {
+            val startedAt = SystemClock.elapsedRealtime()
+            normalRecordingElapsedSeconds = 0L
+            while (isRecording && !isTimelapseRecording && recordingMode == "NORMAL") {
+                normalRecordingElapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L
+                delay(200L)
+            }
+        } else {
+            normalRecordingElapsedSeconds = 0L
+        }
+    }
+
     LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording, timelapseMode) {
         if (isRecording && !isTimelapseRecording && timelapseMode == "OFF" && recordingMode == "VLOG" && currentClipSec > 0) {
             val totalMs = currentClipSec * 1000L
@@ -1983,6 +1997,22 @@ fun VwfndrVueCameraApp() {
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+                if (isRecording && !isTimelapseRecording && recordingMode == "NORMAL") {
+                    Box(
+                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                            .clip(CircleShape)
+                            .background(NeonLime)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            "${normalRecordingElapsedSeconds}s",
+                            color = Color.Black,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (isTimelapseRecording) {
                     val elapsedSeconds = timelapseElapsedMs / 1000L
