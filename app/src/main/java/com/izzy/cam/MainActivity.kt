@@ -1052,6 +1052,10 @@ fun VwfndrVueCameraApp() {
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
     var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
+    var useCamera2DiscoveredLens by remember { mutableStateOf(false) }
+    var discoveredLensTestStatus by remember { mutableStateOf("TEST") }
+    var cameraXDiscoveryFailure by remember { mutableStateOf(false) }
+    val usingCamera2DiscoveredLens = selectedCamera2LensId != null && useCamera2DiscoveredLens
     var showLensPicker by remember { mutableStateOf(false) }
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
@@ -1255,11 +1259,11 @@ fun VwfndrVueCameraApp() {
             }
         )
     }
-    LaunchedEffect(stabilizationMode, selectedCamera2LensId) {
-        camera2Controller.setStabilizationMode(stabilizationMode)
+    LaunchedEffect(stabilizationMode, selectedCamera2LensId, useCamera2DiscoveredLens) {
+        if (usingCamera2DiscoveredLens) camera2Controller.setStabilizationMode(stabilizationMode)
     }
-    LaunchedEffect(selectedCamera2LensId, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
-        if (selectedCamera2LensId != null) {
+    LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
+        if (usingCamera2DiscoveredLens) {
             camera2Controller.setManualControls(
                 shutterNorm = speedNorm.takeIf { camera2CanSetShutter },
                 isoNorm = isoNorm.takeIf { camera2CanSetIso },
@@ -1273,9 +1277,9 @@ fun VwfndrVueCameraApp() {
     DisposableEffect(camera2Controller) {
         onDispose { camera2Controller.release() }
     }
-    LaunchedEffect(selectedCamera2LensId) {
+    LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens) {
         val id = selectedCamera2LensId
-        if (id == null) {
+        if (id == null || !useCamera2DiscoveredLens) {
             camera2Controller.close()
         } else if (camera2TextureView.isAvailable) {
             camera2Controller.open(id, camera2TextureView)
@@ -1284,7 +1288,7 @@ fun VwfndrVueCameraApp() {
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
         if (isRecording || isStartingVideo) return
-        if (selectedCamera2LensId != null) {
+        if (usingCamera2DiscoveredLens) {
             val deviceOrientation = when (orientationLock) {
                 "LANDSCAPE" -> 90
                 "PORTRAIT" -> 0
@@ -1390,7 +1394,7 @@ fun VwfndrVueCameraApp() {
     }
 
     fun captureStillPhoto() {
-        if (selectedCamera2LensId != null) {
+        if (usingCamera2DiscoveredLens) {
             if (isCapturingPhoto || isRecording) return
             isCapturingPhoto = true
             camera2Controller.setPhotoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
@@ -1489,7 +1493,7 @@ fun VwfndrVueCameraApp() {
     }
 
     fun stopClipRecording() {
-        if (selectedCamera2LensId != null) {
+        if (usingCamera2DiscoveredLens) {
             camera2Controller.stopVideo()
             return
         }
@@ -1499,7 +1503,7 @@ fun VwfndrVueCameraApp() {
 
     suspend fun captureTimelapseFrame(file: File): Boolean {
         val completed = CompletableDeferred<Boolean>()
-        if (selectedCamera2LensId != null) {
+        if (usingCamera2DiscoveredLens) {
             camera2Controller.captureTimelapseFrame(file) { completed.complete(it) }
         } else {
             val capture = imageCapture ?: return false
@@ -1648,11 +1652,11 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId, stabilizationMode) {
+    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId, useCamera2DiscoveredLens, stabilizationMode) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
-            if (selectedCamera2LensId != null) {
+            if (usingCamera2DiscoveredLens) {
                 camera = null
                 previewUseCase = null
                 videoCapture = null
@@ -1735,7 +1739,16 @@ fun VwfndrVueCameraApp() {
         val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
         imageCapture = stillCapture
 
-        val selector = if (currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+        val discoveredId = selectedCamera2LensId?.takeIf { !useCamera2DiscoveredLens }
+        val selector = if (discoveredId != null) {
+            CameraSelector.Builder()
+                .addCameraFilter(CameraFilter { cameraInfos: List<CameraInfo> ->
+                    cameraInfos.filter { info ->
+                        runCatching { Camera2CameraInfo.from(info).cameraId == discoveredId }.getOrDefault(false)
+                    }
+                })
+                .build()
+        } else if (currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
             CameraSelector.Builder()
                 .addCameraFilter(CameraFilter { cameraInfos: List<CameraInfo> ->
                     cameraInfos.filter { info ->
@@ -1750,6 +1763,10 @@ fun VwfndrVueCameraApp() {
         }
 
         val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, vc, stillCapture)
+        if (discoveredId != null) {
+            cameraXDiscoveryFailure = false
+            discoveredLensTestStatus = "TEST"
+        }
         camera = cam
         val minZoom = cam.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
         val maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 4f
@@ -1760,6 +1777,10 @@ fun VwfndrVueCameraApp() {
             camera = null
             videoCapture = null
             imageCapture = null
+            if (selectedCamera2LensId != null && !useCamera2DiscoveredLens) {
+                cameraXDiscoveryFailure = true
+                discoveredLensTestStatus = "CAMERAX FAILED"
+            }
             if (resumeAfterLensSwitch) resumeAfterLensSwitch = false
             Toast.makeText(
                 context,
@@ -1888,7 +1909,7 @@ fun VwfndrVueCameraApp() {
     }
 
     val speedButtonValue = speedNorm?.let { norm ->
-        val activeRange = if (selectedCamera2LensId != null) {
+        val activeRange = if (usingCamera2DiscoveredLens) {
             camera2ExposureRange?.let { range ->
                 val frameLimit = if (isPhotoMode) 30_000_000_000L else 1_000_000_000L / currentFps.coerceAtLeast(1)
                 val maxFrame = activeStabilizationCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: frameLimit
@@ -1902,7 +1923,7 @@ fun VwfndrVueCameraApp() {
     } ?: "AUTO"
     val evButtonValue = formatEvFraction(evNorm)
     val isoButtonValue = isoNorm?.let {
-        val range = if (selectedCamera2LensId != null) camera2SensitivityRange else null
+        val range = if (usingCamera2DiscoveredLens) camera2SensitivityRange else null
         val value = if (range != null) (range.lower + it * (range.upper - range.lower)).roundToInt()
             else (100 + it * 3100).roundToInt()
         value.toString()
@@ -1973,7 +1994,7 @@ fun VwfndrVueCameraApp() {
             ) {
                 // Keep the camera preview in its natural device orientation.
                 // Capture use-case target rotations still control saved media orientation.
-                if (selectedCamera2LensId == null) {
+                if (!usingCamera2DiscoveredLens) {
                     AndroidView(
                         factory = { previewView },
                         modifier = Modifier.fillMaxSize()
@@ -2104,12 +2125,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "SPEED",
                         onDoubleClick = { speedNorm = null },
-                        mainValue = if (selectedCamera2LensId == null || camera2CanSetShutter) speedButtonValue else "N/A",
-                        isSelected = (selectedCamera2LensId == null || camera2CanSetShutter) && activeDialTarget == DialTarget.SHUTTER,
-                        isDimmed = (selectedCamera2LensId != null && !camera2CanSetShutter) || (speedNorm == null && activeDialTarget != DialTarget.SHUTTER),
+                        mainValue = if (!usingCamera2DiscoveredLens || camera2CanSetShutter) speedButtonValue else "N/A",
+                        isSelected = (!usingCamera2DiscoveredLens || camera2CanSetShutter) && activeDialTarget == DialTarget.SHUTTER,
+                        isDimmed = (usingCamera2DiscoveredLens && !camera2CanSetShutter) || (speedNorm == null && activeDialTarget != DialTarget.SHUTTER),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null || camera2CanSetShutter) {
+                            if (!usingCamera2DiscoveredLens || camera2CanSetShutter) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.SHUTTER
                                 if (speedNorm == null) speedNorm = 0.35f
@@ -2120,12 +2141,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "EV",
                         onDoubleClick = { evNorm = 0.5f; speedNorm = null; isoNorm = null },
-                        mainValue = if (selectedCamera2LensId == null || camera2CanSetEv) evButtonValue else "N/A",
-                        isSelected = (selectedCamera2LensId == null || camera2CanSetEv) && activeDialTarget == DialTarget.EV,
-                        isDimmed = selectedCamera2LensId != null && !camera2CanSetEv,
+                        mainValue = if (!usingCamera2DiscoveredLens || camera2CanSetEv) evButtonValue else "N/A",
+                        isSelected = (!usingCamera2DiscoveredLens || camera2CanSetEv) && activeDialTarget == DialTarget.EV,
+                        isDimmed = usingCamera2DiscoveredLens && !camera2CanSetEv,
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null || camera2CanSetEv) {
+                            if (!usingCamera2DiscoveredLens || camera2CanSetEv) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.EV
                             }
@@ -2135,12 +2156,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "ISO",
                         onDoubleClick = { isoNorm = null },
-                        mainValue = if (selectedCamera2LensId == null || camera2CanSetIso) isoButtonValue else "N/A",
-                        isSelected = (selectedCamera2LensId == null || camera2CanSetIso) && activeDialTarget == DialTarget.ISO,
-                        isDimmed = (selectedCamera2LensId != null && !camera2CanSetIso) || (isoNorm == null && activeDialTarget != DialTarget.ISO),
+                        mainValue = if (!usingCamera2DiscoveredLens || camera2CanSetIso) isoButtonValue else "N/A",
+                        isSelected = (!usingCamera2DiscoveredLens || camera2CanSetIso) && activeDialTarget == DialTarget.ISO,
+                        isDimmed = (usingCamera2DiscoveredLens && !camera2CanSetIso) || (isoNorm == null && activeDialTarget != DialTarget.ISO),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null || camera2CanSetIso) {
+                            if (!usingCamera2DiscoveredLens || camera2CanSetIso) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.ISO
                                 if (isoNorm == null) isoNorm = 0.25f
@@ -2151,12 +2172,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "FOCUS",
                         onDoubleClick = { focusNorm = null },
-                        mainValue = if (selectedCamera2LensId == null || camera2CanSetFocus) focusButtonValue else "N/A",
-                        isSelected = (selectedCamera2LensId == null || camera2CanSetFocus) && activeDialTarget == DialTarget.FOCUS,
-                        isDimmed = (selectedCamera2LensId != null && !camera2CanSetFocus) || (focusNorm == null && activeDialTarget != DialTarget.FOCUS),
+                        mainValue = if (!usingCamera2DiscoveredLens || camera2CanSetFocus) focusButtonValue else "N/A",
+                        isSelected = (!usingCamera2DiscoveredLens || camera2CanSetFocus) && activeDialTarget == DialTarget.FOCUS,
+                        isDimmed = (usingCamera2DiscoveredLens && !camera2CanSetFocus) || (focusNorm == null && activeDialTarget != DialTarget.FOCUS),
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (selectedCamera2LensId == null || camera2CanSetFocus) {
+                            if (!usingCamera2DiscoveredLens || camera2CanSetFocus) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.FOCUS
                                 if (focusNorm == null) focusNorm = 0.5f
@@ -2330,6 +2351,9 @@ fun VwfndrVueCameraApp() {
                                         stopClipRecording()
                                     }
                                     selectedCamera2LensId = entry.cameraId
+                                    useCamera2DiscoveredLens = false
+                                    cameraXDiscoveryFailure = false
+                                    discoveredLensTestStatus = "TEST"
                                     activeRecording?.stop()
                                     activeRecording = null
                                     isRecording = false
@@ -2492,6 +2516,7 @@ fun VwfndrVueCameraApp() {
                     if (!enabled) {
                         camera2DiscoveryReport = Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
                         selectedCamera2LensId = null
+                        useCamera2DiscoveredLens = false
                     }
                 },
                 disabledCamera2Ids = disabledCamera2Ids,
@@ -2499,7 +2524,10 @@ fun VwfndrVueCameraApp() {
                     val next = if (id in disabledCamera2Ids) disabledCamera2Ids - id else disabledCamera2Ids + id
                     disabledCamera2Ids = next
                     lensPreferences.edit().putStringSet("disabled_camera2_ids", next).apply()
-                    if (selectedCamera2LensId == id && id in next) selectedCamera2LensId = null
+                    if (selectedCamera2LensId == id && id in next) {
+                        selectedCamera2LensId = null
+                        useCamera2DiscoveredLens = false
+                    }
                 },
                 onRescanCamera2 = {
                     coroutineScope.launch {
