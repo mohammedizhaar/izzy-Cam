@@ -2081,8 +2081,8 @@ fun VwfndrVueCameraApp() {
                         )
                     }
                 }
-                if (selectedCamera2LensId != null && !useCamera2DiscoveredLens &&
-                    (cameraXDiscoveryFailure || selectedCamera2LensId !in cameraXConfirmedLensIds)
+                if (selectedCamera2LensId != null &&
+                    (useCamera2DiscoveredLens || cameraXDiscoveryFailure || selectedCamera2LensId !in cameraXConfirmedLensIds)
                 ) {
                     Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
@@ -2094,21 +2094,32 @@ fun VwfndrVueCameraApp() {
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
-                            if (cameraXDiscoveryFailure) "CAMERAX FAILED" else "TEST LENS • PHOTO + VIDEO",
+                            when {
+                                useCamera2DiscoveredLens -> "CAMERAX → CAMERA2 • SAVED"
+                                cameraXDiscoveryFailure -> "CAMERAX FAILED"
+                                else -> "TEST LENS • PHOTO + VIDEO"
+                            },
                             color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
-                            if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
+                            if (useCamera2DiscoveredLens) "CAMERAX" else if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
                             color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
                                 val lensKey = lensPreferenceKey(currentLens)
-                                camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
-                                lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
-                                useCamera2DiscoveredLens = true
+                                if (useCamera2DiscoveredLens) {
+                                    camera2PreferredLensKeys = camera2PreferredLensKeys - lensKey
+                                    lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
+                                    useCamera2DiscoveredLens = false
+                                    cameraXDiscoveryFailure = false
+                                } else {
+                                    camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
+                                    lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
+                                    useCamera2DiscoveredLens = true
+                                }
                                 cameraRestartToken++
                             }.padding(horizontal = 3.dp, vertical = 2.dp)
                         )
-                        if (!cameraXDiscoveryFailure) {
+                        if (!cameraXDiscoveryFailure && !useCamera2DiscoveredLens) {
                             Text(
                                 "WORKS",
                                 color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
