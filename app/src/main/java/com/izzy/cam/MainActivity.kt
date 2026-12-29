@@ -3046,7 +3046,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         }
     }
     val cacheSuffix = "${momentDay.lowercase()}_${if (landscapeMoments) "landscape" else "portrait"}"
-    val cachedPreview = remember(context, cacheSuffix) { File(context.cacheDir, "izzy_moments_${cacheSuffix}.mp4") }
+    val cachedPreview = remember(context, cacheSuffix) { File(context.filesDir, "izzy_moments_${cacheSuffix}.mp4") }
     var previewFile by remember(cachedPreview) { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
     var isBuilding by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
