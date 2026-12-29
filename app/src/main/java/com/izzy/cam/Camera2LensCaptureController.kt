@@ -603,6 +603,12 @@ internal class Camera2LensCaptureController(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Izzy Cam/$outputFolder")
                     put(MediaStore.Video.Media.IS_PENDING, 1)
+                } else {
+                    val directory = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                        "Izzy Cam/$outputFolder"
+                    ).apply { if (!exists()) mkdirs() }
+                    put(MediaStore.Video.Media.DATA, File(directory, name).absolutePath)
                 }
             }
             uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
