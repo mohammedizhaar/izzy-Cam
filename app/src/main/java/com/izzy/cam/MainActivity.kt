@@ -4073,7 +4073,7 @@ fun CameraSettingsPage(
                     Text("ADDITIONAL CAMERA2 LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("Enable a discovered lens to add it to the viewfinder lens slider. Macro and depth remain in Advanced discovery only.", color = TextDim, fontSize = 10.sp)
                     camera2LensControlEntries.forEach { entry ->
-                        val enabled = entry.cameraId in camera2EnabledLensIds
+                        val enabled = entry.cameraId in enabledCamera2Ids
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
                                 .clickable { onToggleCamera2Id(entry.cameraId) }.padding(13.dp),
