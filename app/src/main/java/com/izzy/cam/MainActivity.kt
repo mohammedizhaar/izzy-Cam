@@ -1021,11 +1021,9 @@ fun VwfndrVueCameraApp() {
             it.facing == CameraCharacteristics.LENS_FACING_BACK && !isAdvancedCamera2Entry(it) &&
             allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
-    // Keep diagnostic-disabled IDs out of the selectable path, and only expose
-    // explicitly opted-in, non-advanced additional lenses to the normal lens rail.
-    val selectableCamera2Entries = camera2LensControlEntries.filter {
-        it.cameraId in enabledCamera2Ids && it.cameraId !in disabledCamera2Ids
-    }
+    // Diagnostic visibility and user opt-in are independent. Only the explicit
+    // lens opt-in controls whether an eligible additional lens enters the lens rail.
+    val selectableCamera2Entries = camera2LensControlEntries.filter { it.cameraId in enabledCamera2Ids }
     val advancedCamera2Entries = camera2DiscoveryReport.entries.filter {
         camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
             it.facing == CameraCharacteristics.LENS_FACING_BACK && isAdvancedCamera2Entry(it)
