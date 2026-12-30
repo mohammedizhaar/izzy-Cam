@@ -3327,7 +3327,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     Column(Modifier.width(34.dp).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
+                        listOf("CUSTOM", "YESTERDAY", "TODAY").forEach { period ->
                             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp))
                                 .background(if (momentDay == period) NeonLime else CellSurface)
                                 .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) },
