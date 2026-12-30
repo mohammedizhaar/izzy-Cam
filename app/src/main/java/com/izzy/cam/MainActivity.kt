@@ -3103,10 +3103,12 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
-    // Moments is portrait-only. Keep the camera activity in portrait while it is open.
-    var landscapeMoments by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    // Keep the two Moments layouts independent and restore the camera orientation on exit.
+    var landscapeMoments by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(landscapeMoments) {
+        (context as? Activity)?.requestedOrientation =
+            if (landscapeMoments) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -3369,21 +3371,27 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     previewContent()
 
-                    Box(
-                        Modifier.align(Alignment.TopStart).padding(12.dp).size(76.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color.White),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painterResource(R.drawable.ic_moments_brand), "Moments",
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit
-                        )
-                    }
+                    Image(
+                        painter = painterResource(R.drawable.ic_moments_brand),
+                        contentDescription = "Moments",
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(30.dp),
+                        contentScale = ContentScale.Fit
+                    )
 
                     Row(
                         Modifier.align(Alignment.TopEnd).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
+                        Box(
+                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
+                                .clickable { landscapeMoments = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painterResource(R.drawable.ic_orientation_switch), "Switch to landscape",
+                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit
+                            )
+                        }
                         Box(
                             Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                                 .clickable { onClose() },
@@ -3504,20 +3512,16 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                     previewContent()
 
-                    Column(
-                        Modifier.align(Alignment.TopStart).padding(11.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Image(
+                        painter = painterResource(R.drawable.ic_moments_brand),
+                        contentDescription = "Moments",
+                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(30.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Row(
+                        Modifier.align(Alignment.TopEnd).padding(11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-                                .clickable { onClose() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painterResource(R.drawable.ic_izzycam_mark), "Open camera",
-                                Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit
-                            )
-                        }
                         Box(
                             Modifier.size(42.dp).clip(CircleShape).background(Color.White)
                                 .clickable { landscapeMoments = false },
@@ -3528,17 +3532,16 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit
                             )
                         }
-                    }
-
-                    Box(
-                        Modifier.align(Alignment.BottomStart).padding(11.dp).size(76.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color.White),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painterResource(R.drawable.ic_moments_brand), "Moments",
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit
-                        )
+                        Box(
+                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
+                                .clickable { onClose() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painterResource(R.drawable.ic_izzycam_mark), "Open camera",
+                                Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit
+                            )
+                        }
                     }
                 }
 
@@ -3938,17 +3941,17 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
 
 @Composable
 private fun CameraReturnIcon(onClick: () -> Unit) {
-    Box(Modifier.size(42.dp).clip(CircleShape).background(CellSurface).clickable { onClick() }.padding(9.dp),
-        contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawRoundRect(NeonLime, Offset(w * 0.08f, h * 0.25f), androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.62f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-            drawRoundRect(NeonLime, Offset(w * 0.28f, h * 0.12f), androidx.compose.ui.geometry.Size(w * 0.25f, h * 0.16f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-            drawCircle(NeonLime, w * 0.16f, Offset(w * 0.5f, h * 0.56f), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-        }
+    Box(
+        Modifier.size(42.dp).clip(CircleShape).background(Color.White)
+            .clickable { onClick() }.padding(5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_izzycam_mark),
+            contentDescription = "Open camera",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
     }
 }
 
