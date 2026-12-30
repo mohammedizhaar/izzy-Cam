@@ -3161,6 +3161,16 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                     color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
+                        .clickable { landscapeMoments = !landscapeMoments }, contentAlignment = Alignment.Center) {
+                        Text("↻", color = TextBright, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                    }
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
+                        .clickable { onClose() }, contentAlignment = Alignment.Center) {
+                        Text("◎", color = TextBright, fontSize = 26.sp)
+                    }
+                }
             }
         }
         val removeClip: (Int) -> Unit = { index ->
@@ -3251,7 +3261,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             contentAlignment = Alignment.Center) { Text("+", color = NeonLime, fontSize = 22.sp) }
                     }
                 }
-                navBar()
+                // Portrait Moments uses the full camera-viewfinder canvas; hide the
+                // Photo / Video / Pro / More navigation strip in this mode.
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -3613,6 +3624,10 @@ private fun GalleryVideoPlayer(context: Context, item: GalleryMedia) {
         player.setVideoURI(item.uri)
         player.setOnPreparedListener { mediaPlayer ->
             mediaPlayer.isLooping = true
+            // Fill the Moments viewfinder without letterbox bars; crop excess video edges.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+                mediaPlayer.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+            }
             player.start()
         }
         onDispose { player.stopPlayback() }
