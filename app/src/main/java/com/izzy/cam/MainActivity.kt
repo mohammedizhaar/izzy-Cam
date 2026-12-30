@@ -3546,6 +3546,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
             }
         }
 
+        Box(Modifier.fillMaxSize()) {
         if (isEditingTrim) selectedClip?.let { clip ->
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)
