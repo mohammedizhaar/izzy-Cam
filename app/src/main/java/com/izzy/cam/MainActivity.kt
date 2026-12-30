@@ -2706,6 +2706,7 @@ fun VwfndrVueCameraApp() {
         if (showMoments) {
             IzzyMomentsScreen(
                 context = context,
+                exportResolution = momentsExportResolution,
                 onClose = { showMoments = false }
             )
         }
@@ -3006,7 +3007,7 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
+fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () -> Unit) {
     val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
         while (true) {
             value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
@@ -3166,9 +3167,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
 
-    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, momentsExportResolution) {
+    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, exportResolution) {
         if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
-        val signatureKey = "clip_signature_${cacheSuffix}_${momentsExportResolution}"
+        val signatureKey = "clip_signature_${cacheSuffix}_${exportResolution}"
         if (clips.isEmpty()) {
             renderVersion += 1
             previewFile = null
@@ -3182,7 +3183,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
-            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, momentsExportResolution) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, exportResolution) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
@@ -3216,7 +3217,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         if (clips.isNotEmpty() && !isBuilding && !isExporting) {
             isExporting = true
             val output = File(context.cacheDir, "izzy_moments_export_${System.currentTimeMillis()}.mp4")
-            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, momentsExportResolution) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, exportResolution) { success, error ->
                 val saved = success && saveMomentsVideoToGallery(context, output)
                 output.delete()
                 isExporting = false
@@ -3856,7 +3857,7 @@ fun VwfndrGridCell(
 fun CameraSettingsPage(
     is1080p: Boolean,
     onResolution: (Boolean) -> Unit,
-    momentsExportResolution: String,
+    exportResolution: String,
     onMomentsExportResolution: (String) -> Unit,
     currentFps: Int,
     fpsOptions: List<Int>,
@@ -3942,8 +3943,8 @@ fun CameraSettingsPage(
             SettingsChoiceRow("Save original too", if (saveOriginalToo) "ON" else "OFF", "OFF BY DEFAULT • KEEP AN UNGRADED COPY") { onSaveOriginalToo(!saveOriginalToo) }
             Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("recording resolution", if (is1080p) "1080P" else "720P", "DEFAULT 720P • TAP TO CHANGE") { onResolution(!is1080p) }
-            SettingsChoiceRow("Moments export", momentsExportResolution, "720P DEFAULT • AUTO MATCHES SOURCES UP TO 1080P") {
-                onMomentsExportResolution(when (momentsExportResolution) { "720P" -> "AUTO"; "AUTO" -> "1080P"; else -> "720P" })
+            SettingsChoiceRow("Moments export", exportResolution, "720P DEFAULT • AUTO MATCHES SOURCES UP TO 1080P") {
+                onMomentsExportResolution(when (exportResolution) { "720P" -> "AUTO"; "AUTO" -> "1080P"; else -> "720P" })
             }
             SettingsChoiceRow("frame rate", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
             Text("The selected FPS is a capture target; CameraX and the selected lens may use the nearest supported range. Below 24 FPS is finalized during export. 48/60/120 FPS require matching camera hardware support.", color = TextDim, fontSize = 10.sp)
