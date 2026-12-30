@@ -2998,6 +2998,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         momentsPreferences.edit().putStringSet("imported_clip_uris", restored.map { it.uri.toString() }.toSet()).apply()
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
+    var isEditingTrim by remember { mutableStateOf(false) }
     val removedClipUris = remember {
         mutableStateListOf<String>().apply {
             addAll(momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty())
@@ -3224,7 +3225,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                         if (thumb != null) Image(thumb!!.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                         Text("TRIM", Modifier.align(Alignment.BottomStart).padding(4.dp)
                                             .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
-                                            .clickable { selectedClipIndex = index; editingTrimStartMs = clip.trimStartMs.toFloat(); editingTrimEndMs = clip.trimEndMs.toFloat() }
+                                            .clickable { selectedClipIndex = index; editingTrimStartMs = clip.trimStartMs.toFloat(); editingTrimEndMs = clip.trimEndMs.toFloat(); isEditingTrim = true }
                                             .padding(horizontal = 5.dp, vertical = 3.dp),
                                             color = TextBright, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                                         Text("×", Modifier.align(Alignment.TopEnd).padding(3.dp)
@@ -3239,7 +3240,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(CellSurface)
                                 .clickable {
                                     clips.getOrNull(selectedClipIndex)?.let {
-                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat()
+                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat(); isEditingTrim = true
                                     }
                                 }, contentAlignment = Alignment.Center) { Text("✎", color = TextBright, fontSize = 22.sp) }
                             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(CellSurface)
@@ -3312,7 +3313,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 navBar()
             }
         }
-        selectedClip?.let { clip ->
+        if (isEditingTrim) selectedClip?.let { clip ->
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)
                 .clip(RoundedCornerShape(14.dp)).background(Color(0xFF202024)).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3327,6 +3328,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 trimEndMs = editingTrimEndMs.toLong().coerceAtLeast(editingTrimStartMs.toLong() + 500L)
                                     .coerceAtMost(current.media.durationMs))
                             selectedClipIndex = -1
+                            isEditingTrim = false
                         }.padding(6.dp))
                 }
                 val latestEditingTrimStartMs by rememberUpdatedState(editingTrimStartMs)
