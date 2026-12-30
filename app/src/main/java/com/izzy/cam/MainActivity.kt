@@ -7,6 +7,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.media.MediaScannerConnection
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -3076,10 +3077,17 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
     }
 }
 
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> if (baseContext === this) null else baseContext.findHostActivity()
+    else -> null
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () -> Unit) {
-    var landscapeMoments by remember { mutableStateOf(false) }
+    var landscapeMoments by rememberSaveable { mutableStateOf(false) }
+    val hostActivity = remember(context) { context.findHostActivity() }
     val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context, landscapeMoments) {
         if (landscapeMoments) value = null else while (true) {
             value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
@@ -3094,14 +3102,14 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
-    LaunchedEffect(landscapeMoments) {
-        (context as? Activity)?.requestedOrientation =
+    LaunchedEffect(hostActivity, landscapeMoments) {
+        hostActivity?.requestedOrientation =
             if (landscapeMoments) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
-    DisposableEffect(Unit) {
+    DisposableEffect(hostActivity) {
         onDispose {
-            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            hostActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
     var momentDay by remember { mutableStateOf("TODAY") }
