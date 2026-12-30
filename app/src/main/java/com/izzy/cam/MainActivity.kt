@@ -3435,8 +3435,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     previewContent()
 
                     Box(
-                        Modifier.align(Alignment.TopStart).padding(12.dp).size(76.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color.White),
+                        Modifier.align(Alignment.TopStart).padding(12.dp).size(76.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -3450,8 +3449,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(Color.White)
-                                .clickable { onClose() },
+                            Modifier.size(44.dp).clickable { onClose() },
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -3590,8 +3588,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
-                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-                                .clickable { onClose() },
+                            Modifier.size(42.dp).clickable { onClose() },
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -3617,8 +3614,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     }
 
                     Box(
-                        Modifier.align(Alignment.BottomStart).padding(11.dp).size(76.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color.White),
+                        Modifier.align(Alignment.BottomStart).padding(11.dp).size(76.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -4025,8 +4021,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
 @Composable
 private fun CameraReturnIcon(onClick: () -> Unit) {
     Box(
-        Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-            .clickable { onClick() }.padding(5.dp),
+        Modifier.size(42.dp).clickable { onClick() }.padding(5.dp),
         contentAlignment = Alignment.Center
     ) {
         Image(
