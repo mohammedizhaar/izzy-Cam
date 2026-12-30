@@ -3079,24 +3079,25 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () -> Unit) {
-    val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
-        while (true) {
+    var landscapeMoments by remember { mutableStateOf(false) }
+    val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context, landscapeMoments) {
+        if (landscapeMoments) value = null else while (true) {
             value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
             delay(4_000L)
         }
     }
-    val loadedYesterdayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
-        while (true) {
+    val loadedYesterdayClips by produceState<List<GalleryMedia>?>(initialValue = null, context, landscapeMoments) {
+        if (landscapeMoments) value = null else while (true) {
             value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 1) }
             delay(4_000L)
         }
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
-    // Moments is portrait-only. Keep the camera activity in portrait while it is open.
-    var landscapeMoments by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    LaunchedEffect(landscapeMoments) {
+        (context as? Activity)?.requestedOrientation =
+            if (landscapeMoments) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -3194,7 +3195,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     LaunchedEffect(todayClips, yesterdayClips, importedClips.size, removedClipUris.size, momentDay, landscapeMoments) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val daySource = if (momentDay == "YESTERDAY") yesterdayClips else todayClips
-        val refreshed = if (momentDay == "CUSTOM") {
+        val refreshed = if (landscapeMoments || momentDay == "CUSTOM") {
             importedClips
                 .filter { it.media.isLandscape == landscapeMoments }
                 .distinctBy { it.media.uri.toString() }
@@ -3267,8 +3268,17 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     val clipSignature = clips.joinToString("|") {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
+    var landscapeStitchedSignature by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(landscapeMoments, clipSignature) {
+        if (landscapeMoments && landscapeStitchedSignature != clipSignature) previewFile = null
+    }
 
     LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, exportResolution) {
+        if (landscapeMoments) {
+            isBuilding = false
+            buildError = null
+            return@LaunchedEffect
+        }
         if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
         val signatureKey = "clip_signature_${cacheSuffix}_${exportResolution}"
         if (clips.isEmpty()) {
@@ -3314,6 +3324,32 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     val montageDurationMs = totalSelectedMs
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
+    val stitchLandscape: () -> Unit = {
+        if (landscapeMoments && clips.isNotEmpty() && !isBuilding && !isExporting) {
+            isBuilding = true
+            buildError = null
+            val output = File(context.cacheDir, "izzy_moments_landscape_stitch_${System.currentTimeMillis()}.mp4")
+            renderMomentsMontage(context, clips.toList(), output, true, exportResolution) { success, error ->
+                isBuilding = false
+                if (success) {
+                    runCatching {
+                        output.copyTo(cachedPreview, overwrite = true)
+                        output.delete()
+                        previewFile = cachedPreview
+                        landscapeStitchedSignature = clipSignature
+                        Toast.makeText(context, "Landscape clips stitched. Tap EXPORT to save.", Toast.LENGTH_LONG).show()
+                    }.onFailure {
+                        output.delete()
+                        buildError = it.message ?: "Couldn't save stitched preview."
+                    }
+                } else {
+                    output.delete()
+                    buildError = error
+                    Toast.makeText(context, error ?: "Couldn't stitch clips.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     val exportMoments: () -> Unit = {
         if (clips.isNotEmpty() && !isBuilding && !isExporting) {
             isExporting = true
@@ -3342,15 +3378,23 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     isBuilding -> Text("PREPARING MOMENTS…", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     else -> Text(buildError ?: "COULDN'T PREPARE MOMENTS", color = TextDim, fontSize = 10.sp)
                 }
+                val needsLandscapeStitch = landscapeMoments && landscapeStitchedSignature != clipSignature
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(14.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (clips.isNotEmpty() && !isBuilding && !isExporting) NeonLime else CellSurface)
-                        .clickable(enabled = clips.isNotEmpty() && !isBuilding && !isExporting) { exportMoments() }
+                        .clickable(enabled = clips.isNotEmpty() && !isBuilding && !isExporting) {
+                            if (needsLandscapeStitch) stitchLandscape() else exportMoments()
+                        }
                         .padding(horizontal = 17.dp, vertical = 11.dp)
                 ) {
                     Text(
-                        if (isExporting) "EXPORTING…" else "EXPORT",
+                        when {
+                            isBuilding -> "STITCHING…"
+                            isExporting -> "EXPORTING…"
+                            needsLandscapeStitch -> "STITCH CLIPS"
+                            else -> "EXPORT"
+                        },
                         color = if (clips.isNotEmpty() && !isBuilding && !isExporting) Color.Black else TextDim,
                         fontSize = 10.sp, fontWeight = FontWeight.Bold
                     )
@@ -3412,6 +3456,22 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         ) {
                             Image(
                                 painterResource(R.drawable.ic_izzycam_mark), "Open camera",
+                                Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit
+                            )
+                        }
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(Color.White)
+                                .clickable {
+                                    landscapeMoments = true
+                                    momentDay = "CUSTOM"
+                                    selectedClipIndex = -1
+                                    landscapeStitchedSignature = null
+                                    previewFile = null
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painterResource(R.drawable.ic_orientation_switch), "Switch to landscape",
                                 Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit
                             )
                         }
@@ -3541,7 +3601,12 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         }
                         Box(
                             Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-                                .clickable { landscapeMoments = false },
+                                .clickable {
+                                    landscapeMoments = false
+                                    momentDay = "TODAY"
+                                    selectedClipIndex = -1
+                                    landscapeStitchedSignature = null
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -3598,7 +3663,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("CUSTOM", "YESTERDAY", "TODAY").forEach { period ->
+                            (if (landscapeMoments) listOf("CUSTOM") else listOf("CUSTOM", "YESTERDAY", "TODAY")).forEach { period ->
                                 Box(
                                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp))
                                         .background(if (momentDay == period) NeonLime else CellSurface)
