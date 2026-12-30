@@ -1188,6 +1188,9 @@ fun VwfndrVueCameraApp() {
 
     val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
     val clipDurations = listOf(1, 2, 3, 5, 8, 10, 15, 30, 0)
+    if (!lensPreferences.getBoolean("720p_default_migrated", false)) {
+        lensPreferences.edit().putBoolean("default_1080p", false).putBoolean("720p_default_migrated", true).apply()
+    }
     var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", false)) }
     var fpsIdx by remember { mutableIntStateOf(fpsOptions.indexOf(lensPreferences.getInt("default_fps", 24)).takeIf { it >= 0 } ?: 4) }
     var clipDurIdx by remember { mutableIntStateOf(clipDurations.indexOf(lensPreferences.getInt("default_clip_seconds", 3)).takeIf { it >= 0 } ?: 2) }
