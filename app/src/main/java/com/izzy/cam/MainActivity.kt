@@ -3058,7 +3058,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     val clips = remember { mutableStateListOf<MomentClip>() }
     val importedClips = remember { mutableStateListOf<MomentClip>() }
     LaunchedEffect(Unit) {
-        val savedUris = momentsPreferences.getStringSet("imported_clip_uris", emptySet()).orEmpty()
+        val savedUris = runCatching { momentsPreferences.getStringSet("imported_clip_uris", emptySet()).orEmpty() }.getOrDefault(emptySet())
         val restored = withContext(Dispatchers.IO) {
             savedUris.mapNotNull { rawUri ->
                 runCatching {
@@ -3087,7 +3087,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     var isEditingTrim by remember { mutableStateOf(false) }
     val removedClipUris = remember {
         mutableStateListOf<String>().apply {
-            addAll(momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty())
+            addAll(runCatching { momentsPreferences.getStringSet("removed_clip_uris", emptySet()).orEmpty() }.getOrDefault(emptySet()))
         }
     }
     val haptics = LocalHapticFeedback.current
@@ -3367,7 +3367,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 contentPadding = PaddingValues(end = 6.dp)) {
                                 itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
                                     val thumb by produceState<Bitmap?>(null, clip.media.uri) {
-                                        value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
+                                        value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media, 360) }
                                     }
                                     Box(Modifier.width(74.dp).fillMaxHeight()
                                         .border(if (selectedClipIndex == index) 2.dp else 1.dp,
@@ -3457,7 +3457,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
                                 val thumb by produceState<Bitmap?>(null, clip.media.uri) {
-                                    value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
+                                    value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media, 360) }
                                 }
                                 Row(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                                     .border(if (selectedClipIndex == index) 2.dp else 1.dp,
@@ -3549,10 +3549,10 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
 }
 
 
-private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? {
+private fun loadGalleryThumbnail(context: Context, item: GalleryMedia, maxDimension: Int = 1600): Bitmap? {
     val stored = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            context.contentResolver.loadThumbnail(item.uri, android.util.Size(1600, 1600), null)
+            context.contentResolver.loadThumbnail(item.uri, android.util.Size(maxDimension, maxDimension), null)
         } else if (item.mimeType.startsWith("video/")) {
             MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, android.content.ContentUris.parseId(item.uri), MediaStore.Video.Thumbnails.MINI_KIND, null)
         } else {
@@ -3571,7 +3571,7 @@ private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = android.graphics.ImageDecoder.createSource(context.contentResolver, item.uri)
             android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                val scale = minOf(1f, 1600f / maxOf(info.size.width, info.size.height).toFloat())
+                val scale = minOf(1f, maxDimension.toFloat() / maxOf(info.size.width, info.size.height).toFloat())
                 decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1),
                     (info.size.height * scale).roundToInt().coerceAtLeast(1))
             }
