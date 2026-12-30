@@ -3177,7 +3177,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(BgBlack)) {
         val previewContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 when {
@@ -3192,15 +3192,15 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Text("MOMENTS", Modifier.align(Alignment.TopStart).padding(16.dp)
                     .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
-                    color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                         .clickable { landscapeMoments = !landscapeMoments }, contentAlignment = Alignment.Center) {
-                        Text("↻", color = TextBright, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                        Text("↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
                     }
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                         .clickable { onClose() }, contentAlignment = Alignment.Center) {
-                        Text("◎", color = TextBright, fontSize = 26.sp)
+                        Text("◎", color = NeonLime, fontSize = 26.sp)
                     }
                 }
             }
