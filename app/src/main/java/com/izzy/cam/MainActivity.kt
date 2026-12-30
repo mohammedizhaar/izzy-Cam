@@ -3290,7 +3290,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                         if (thumb != null) Image(thumb!!.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                         Text("TRIM", Modifier.align(Alignment.BottomStart).padding(4.dp)
                                             .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
-                                            .clickable { selectedClipIndex = index; editingTrimStartMs = clip.trimStartMs.toFloat(); editingTrimEndMs = clip.trimEndMs.toFloat() }
+                                            .clickable { selectedClipIndex = index; editingTrimStartMs = clip.trimStartMs.toFloat(); editingTrimEndMs = clip.trimEndMs.toFloat(); isEditingTrim = true }
                                             .padding(horizontal = 5.dp, vertical = 3.dp), color = TextBright, fontSize = 7.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -3300,7 +3300,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
                                 .clickable {
                                     clips.getOrNull(selectedClipIndex)?.let {
-                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat()
+                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat(); isEditingTrim = true
                                     }
                                 }, contentAlignment = Alignment.Center) { Text("✎", color = TextBright, fontSize = 22.sp) }
                             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
