@@ -2044,7 +2044,8 @@ fun VwfndrVueCameraApp() {
             .pointerInput(showGallery, showMoments, isRecording) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
+                    val startedInCenter = down.position.x > 36.dp.toPx() &&
+                        down.position.x < size.width - 36.dp.toPx()
                     var totalX = 0f
                     var totalY = 0f
                     var navigated = false
@@ -2054,8 +2055,12 @@ fun VwfndrVueCameraApp() {
                         totalX += change.position.x - change.previousPosition.x
                         totalY += change.position.y - change.previousPosition.y
                         val horizontal = kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
-                        if (!navigated && !showGallery && !showMoments && !isRecording && horizontal) {
-                            if (beganAtRightEdge && totalX < -64.dp.toPx()) {
+                        if (!navigated && startedInCenter && !showGallery && !showMoments && !isRecording && horizontal) {
+                            if (totalX < -64.dp.toPx()) {
+                                navigated = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showMoments = true
+                            } else if (totalX > 64.dp.toPx()) {
                                 navigated = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showGallery = true
