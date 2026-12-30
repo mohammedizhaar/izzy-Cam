@@ -3026,13 +3026,17 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () -> Unit) {
     val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
         while (true) {
-            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
+            value = runCatching {
+                withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
+            }.getOrElse { emptyList() }
             delay(4_000L)
         }
     }
     val loadedYesterdayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
         while (true) {
-            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 1) }
+            value = runCatching {
+                withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 1) }
+            }.getOrElse { emptyList() }
             delay(4_000L)
         }
     }
