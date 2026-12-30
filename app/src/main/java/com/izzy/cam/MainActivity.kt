@@ -3141,255 +3141,205 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     BoxWithConstraints(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
-        val pageWidth = maxWidth
-        val pageHeight = maxHeight
-        Box(
-            Modifier.align(Alignment.Center).then(
-                if (landscapeMoments) Modifier.requiredSize(pageHeight, pageWidth).graphicsLayer(rotationZ = 90f)
-                else Modifier.fillMaxSize()
-            )
-        ) {
-        Column(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxWidth().weight(1f)
-                    .padding(horizontal = if (landscapeMoments) 10.dp else 16.dp, vertical = 5.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color(0xFF09090A)),
-                contentAlignment = Alignment.Center
-            ) {
+        val previewContent: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 when {
-                    selectedClip != null -> {
-                        GalleryVideoPlayer(context, selectedClip.media)
-                    }
-                    previewFile != null && previewFile!!.exists() -> {
-                        GalleryVideoPlayer(
-                            context,
-                            GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L)
-                        )
-                    }
-                    clips.isEmpty() -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                if (momentDay == "CUSTOM") "choose clips for your custom cut" else if (momentDay == "YESTERDAY") "nothing captured yesterday" else "nothing captured today",
-                                color = TextBright, fontSize = 21.sp, fontWeight = FontWeight.Light
-                            )
-                            Text(
-                                if (momentDay == "CUSTOM") "Import one or more videos to begin editing." else "Only ${if (landscapeMoments) "landscape" else "portrait"} clips from ${momentDay.lowercase()} are shown here.",
-                                color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                    isBuilding -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("putting ${momentDay.lowercase()} together…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
-                            Text("Preparing the ${if (landscapeMoments) "landscape" else "portrait"} cut", color = TextDim, fontSize = 10.sp)
-                        }
-                    }
+                    selectedClip != null -> GalleryVideoPlayer(context, selectedClip.media)
+                    previewFile != null && previewFile!!.exists() -> GalleryVideoPlayer(
+                        context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L)
+                    )
+                    clips.isEmpty() -> Text("No clips yet", color = TextDim, fontSize = 13.sp)
+                    isBuilding -> Text("Preparing Moments…", color = TextBright, fontSize = 15.sp)
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
-                Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("Moments", color = NeonLime, fontSize = 30.sp, fontWeight = FontWeight.Light)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
-                                val selected = momentDay == period
-                                Text(period, color = if (selected) Color.Black else TextBright,
-                                    fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                        .background(if (selected) NeonLime else Color.Black.copy(alpha = 0.72f))
-                                        .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) }
-                                        .padding(horizontal = 9.dp, vertical = 7.dp))
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.72f))
-                            .clickable { landscapeMoments = !landscapeMoments }, contentAlignment = Alignment.Center) {
-                            Text(if (landscapeMoments) "↶" else "↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
-                        }
-                        CameraReturnIcon(onClick = onClose)
-                    }
-                }
+                Text("MOMENTS", Modifier.align(Alignment.TopStart).padding(16.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
-
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (momentDay == "CUSTOM") "CUSTOM CUT" else momentDay + "'S " + (if (landscapeMoments) "LANDSCAPE" else "PORTRAIT") + " CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "${clips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC TOTAL",
-                        color = TextDim, fontSize = 9.sp
-                    )
-                }
-                Box(
-                    Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(if (previewFile != null && !isBuilding && !isExporting) NeonLime else CellSurface)
-                        .clickable(enabled = previewFile != null && !isBuilding && !isExporting) {
-                            val source = previewFile ?: return@clickable
-                            isExporting = true
-                            scope.launch {
-                                val saved = withContext(Dispatchers.IO) { saveMomentsVideoToGallery(context, source) }
-                                isExporting = false
-                                Toast.makeText(context, if (saved) "${momentDay.lowercase().replaceFirstChar { it.uppercase() }} Moments exported to Movies/Izzy Cam/Moments" else "Export failed", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(if (isExporting) "EXPORTING…" else "EXPORT  ↗", color = if (previewFile != null && !isBuilding) Color.Black else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
+        }
+        val removeClip: (Int) -> Unit = { index ->
+            val clip = clips.getOrNull(index)
+            if (clip != null) {
+                removedClipUris.add(clip.media.uri.toString())
+                importedClips.removeAll { it.media.uri == clip.media.uri }
+                momentsPreferences.edit().putStringSet("removed_clip_uris", removedClipUris.toSet())
+                    .putStringSet("imported_clip_uris", importedClips.map { it.media.uri.toString() }.toSet()).apply()
+                clips.removeAt(index)
+                selectedClipIndex = -1
             }
-
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(if (momentDay == "CUSTOM") "CUSTOM CLIPS" else momentDay + "'S " + (if (landscapeMoments) "LANDSCAPE" else "PORTRAIT") + " CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text("+ IMPORT", color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { importVideoLauncher.launch(arrayOf("video/*")) }.padding(horizontal = 8.dp, vertical = 5.dp))
-                Text("HOLD + DRAG TO REORDER", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            }
-
-            if (clips.isEmpty()) {
-                Text(if (momentDay == "CUSTOM") "Import clips to build your custom cut." else "No clips selected for ${momentDay.lowercase()}'s cut.", color = TextDim, fontSize = 11.sp,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp))
-            } else {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(174.dp).padding(bottom = 4.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
-                        val thumb by produceState<Bitmap?>(null, clip.media.uri) {
-                            value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
-                        }
-                        Column(
-                            Modifier.width(88.dp)
-                                .zIndex(if (draggingClipUri == clip.media.uri.toString()) 2f else 0f)
-                                .graphicsLayer {
-                                    val lifted = draggingClipUri == clip.media.uri.toString()
-                                    val scale = if (lifted) 1.045f else 1f
-                                    scaleX = scale
-                                    scaleY = scale
-                                    shadowElevation = if (lifted) 14.dp.toPx() else 0f
-                                }
-                                .animateItemPlacement()
-                                .pointerInput(clip.media.uri, clips.size) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            draggingClipUri = clip.media.uri.toString()
-                                            dragRemainderPx = 0f
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            if (draggingClipUri != clip.media.uri.toString()) return@detectDragGesturesAfterLongPress
-                                            dragRemainderPx += amount.x
-                                            // Move one slot whenever the grabbed clip crosses the
-                                            // midpoint of its neighbour; animateItemPlacement()
-                                            // smoothly slides the surrounding thumbnails aside.
-                                            val threshold = size.width * 0.5f
-                                            while (kotlin.math.abs(dragRemainderPx) >= threshold) {
-                                                val from = clips.indexOfFirst { it.media.uri == clip.media.uri }
-                                                if (from < 0) break
-                                                val direction = if (dragRemainderPx > 0f) 1 else -1
-                                                val to = (from + direction).coerceIn(0, clips.lastIndex)
-                                                if (from == to) {
-                                                    dragRemainderPx = 0f
-                                                    break
-                                                }
-                                                moveMomentClip(from, to)
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                dragRemainderPx -= direction * threshold
-                                            }
-                                        },
-                                        onDragEnd = { draggingClipUri = null; dragRemainderPx = 0f },
-                                        onDragCancel = { draggingClipUri = null; dragRemainderPx = 0f }
-                                    )
-                                },
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(156.dp).background(Color.Black)) {
-                                if (thumb != null) {
-                                    Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                                Text("TRIM", color = TextBright, fontSize = 7.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                                        .clickable {
-                                        selectedClipIndex = index
-                                        editingTrimStartMs = clip.trimStartMs.toFloat()
-                                        editingTrimEndMs = clip.trimEndMs.toFloat()
-                                    }.padding(horizontal = 7.dp, vertical = 5.dp))
-                                Text("×", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.75f), CircleShape)
-                                        .clickable {
-                                            removedClipUris.add(clip.media.uri.toString())
-                                            importedClips.removeAll { it.media.uri == clip.media.uri }
-                                            momentsPreferences.edit()
-                                                .putStringSet("removed_clip_uris", removedClipUris.toSet())
-                                                .putStringSet("imported_clip_uris", importedClips.map { it.media.uri.toString() }.toSet())
-                                                .apply()
-                                            clips.removeAt(index)
-                                            selectedClipIndex = -1
-                                        }.padding(horizontal = 6.dp, vertical = 2.dp))
-                            }
-                            Text("${(clip.keptDurationMs / 1000f * 10f).roundToInt() / 10f}s", color = TextDim, fontSize = 9.sp)
-                        }
+        }
+        val navBar: @Composable () -> Unit = {
+            Row(Modifier.fillMaxWidth().height(54.dp).background(Color.Black),
+                horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+                listOf("Photo", "Video", "Moments", "Pro", "More").forEach { label ->
+                    Column(Modifier.weight(1f).fillMaxHeight().clickable { if (label != "Moments") onClose() },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(label, color = if (label == "Moments") Color(0xFF03A9F4) else TextDim,
+                            fontSize = 14.sp, fontWeight = if (label == "Moments") FontWeight.Bold else FontWeight.Normal)
+                        if (label == "Moments") Spacer(Modifier.padding(top = 5.dp).width(54.dp).height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)).background(Color(0xFF03A9F4)))
                     }
                 }
             }
         }
+        if (!landscapeMoments) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().weight(1f)) { previewContent() }
+                Column(Modifier.fillMaxWidth().background(Color(0xFF080808)).padding(top = 7.dp, bottom = 7.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("▶  Moments", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
+                            Text(period, color = if (momentDay == period) Color.Black else TextDim, fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp)
+                                    .clip(RoundedCornerShape(5.dp)).background(if (momentDay == period) NeonLime else CellSurface)
+                                    .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) }
+                                    .padding(horizontal = 7.dp, vertical = 6.dp))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().height(132.dp).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (clips.isEmpty()) {
+                            Text("No clips", color = TextDim, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        } else {
+                            LazyRow(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                contentPadding = PaddingValues(end = 6.dp)) {
+                                itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
+                                    val thumb by produceState<Bitmap?>(null, clip.media.uri) {
+                                        value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
+                                    }
+                                    Box(Modifier.width(74.dp).fillMaxHeight()
+                                        .border(if (selectedClipIndex == index) 2.dp else 1.dp,
+                                            if (selectedClipIndex == index) Color(0xFF03A9F4) else GridLine)
+                                        .clip(RoundedCornerShape(3.dp)).background(Color.Black)
+                                        .clickable { selectedClipIndex = index }) {
+                                        if (thumb != null) Image(thumb!!.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                        Text("TRIM", Modifier.align(Alignment.BottomStart).padding(4.dp)
+                                            .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                                            .clickable { selectedClipIndex = index; editingTrimStartMs = clip.trimStartMs.toFloat(); editingTrimEndMs = clip.trimEndMs.toFloat() }
+                                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                                            color = TextBright, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                        Text("×", Modifier.align(Alignment.TopEnd).padding(3.dp)
+                                            .background(Color.Black.copy(alpha = 0.8f), CircleShape)
+                                            .clickable { removeClip(index) }.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            color = Color.White, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+                        Column(Modifier.width(46.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                                .clickable {
+                                    clips.getOrNull(selectedClipIndex)?.let {
+                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat()
+                                    }
+                                }, contentAlignment = Alignment.Center) { Text("✎", color = TextBright, fontSize = 22.sp) }
+                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                                .clickable { removeClip(selectedClipIndex) }, contentAlignment = Alignment.Center) {
+                                Text("▤", color = TextBright, fontSize = 21.sp)
+                            }
+                        }
+                        Box(Modifier.padding(start = 6.dp).width(36.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+                            .background(CellSurface).clickable { importVideoLauncher.launch(arrayOf("video/*")) },
+                            contentAlignment = Alignment.Center) { Text("+", color = NeonLime, fontSize = 22.sp) }
+                    }
+                }
+                navBar()
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) { previewContent() }
+                    Column(Modifier.width(190.dp).fillMaxHeight().background(Color(0xFF080808)).padding(9.dp)) {
+                        Text("▶  Moments", color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(vertical = 6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
+                                Text(period, color = if (momentDay == period) Color.Black else TextDim, fontSize = 7.sp,
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
+                                        .background(if (momentDay == period) NeonLime else CellSurface)
+                                        .clickable { momentDay = period; if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*")) }
+                                        .padding(vertical = 6.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (clips.isEmpty()) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text("No clips", color = TextDim, fontSize = 10.sp)
+                            }
+                        } else {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
+                                    val thumb by produceState<Bitmap?>(null, clip.media.uri) {
+                                        value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
+                                    }
+                                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                        .border(if (selectedClipIndex == index) 2.dp else 1.dp,
+                                            if (selectedClipIndex == index) Color(0xFF03A9F4) else GridLine)
+                                        .clip(RoundedCornerShape(3.dp)).background(Color.Black)
+                                        .clickable { selectedClipIndex = index }) {
+                                        if (thumb != null) Image(thumb!!.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                        Text("TRIM", Modifier.align(Alignment.BottomStart).padding(4.dp)
+                                            .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                                            .clickable { selectedClipIndex = index; editingTrimStartMs = clip.trimStartMs.toFloat(); editingTrimEndMs = clip.trimEndMs.toFloat() }
+                                            .padding(horizontal = 5.dp, vertical = 3.dp), color = TextBright, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 7.dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                                .clickable {
+                                    clips.getOrNull(selectedClipIndex)?.let {
+                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat()
+                                    }
+                                }, contentAlignment = Alignment.Center) { Text("✎", color = TextBright, fontSize = 22.sp) }
+                            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                                .clickable { removeClip(selectedClipIndex) }, contentAlignment = Alignment.Center) { Text("▤", color = TextBright, fontSize = 21.sp) }
+                            Box(Modifier.weight(0.7f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                                .clickable { importVideoLauncher.launch(arrayOf("video/*")) }, contentAlignment = Alignment.Center) { Text("+", color = NeonLime, fontSize = 22.sp) }
+                        }
+                    }
+                }
+                navBar()
+            }
+        }
         selectedClip?.let { clip ->
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)
-                    .clip(RoundedCornerShape(14.dp)).background(Color(0xFF202024)).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)
+                .clip(RoundedCornerShape(14.dp)).background(Color(0xFF202024)).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("TRIM CLIP", color = TextBright, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Text("DONE", color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable {
                             val index = selectedClipIndex
                             val current = clips.getOrNull(index)
-                            if (current != null) {
-                                clips[index] = current.copy(
-                                    trimStartMs = editingTrimStartMs.toLong().coerceAtLeast(0L),
-                                    trimEndMs = editingTrimEndMs.toLong().coerceAtLeast(editingTrimStartMs.toLong() + 500L)
-                                        .coerceAtMost(current.media.durationMs)
-                                )
-                            }
+                            if (current != null) clips[index] = current.copy(
+                                trimStartMs = editingTrimStartMs.toLong().coerceAtLeast(0L),
+                                trimEndMs = editingTrimEndMs.toLong().coerceAtLeast(editingTrimStartMs.toLong() + 500L)
+                                    .coerceAtMost(current.media.durationMs))
                             selectedClipIndex = -1
                         }.padding(6.dp))
                 }
                 val latestEditingTrimStartMs by rememberUpdatedState(editingTrimStartMs)
                 val latestEditingTrimEndMs by rememberUpdatedState(editingTrimEndMs)
-                Box(
-                    Modifier.fillMaxWidth().height(82.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                        .pointerInput(clip.media.uri, clip.media.durationMs) {
-                            detectDragGestures(
-                                onDragStart = { point ->
-                                    val duration = clip.media.durationMs.coerceAtLeast(1L).toFloat()
-                                    val startX = latestEditingTrimStartMs / duration * size.width
-                                    val endX = latestEditingTrimEndMs / duration * size.width
-                                    trimDragHandle = if (kotlin.math.abs(point.x - startX) <= kotlin.math.abs(point.x - endX)) 1 else 2
-                                },
-                                onDrag = { change, _ ->
-                                    val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    val value = fraction * clip.media.durationMs
-                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, (latestEditingTrimEndMs - 500f).coerceAtLeast(0f))
-                                    else editingTrimEndMs = value.coerceIn((latestEditingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()), clip.media.durationMs.toFloat())
-                                    change.consume()
-                                }
-                            )
-                        }
-                ) {
+                Box(Modifier.fillMaxWidth().height(82.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                    .pointerInput(clip.media.uri, clip.media.durationMs) {
+                        detectDragGestures(onDragStart = { point ->
+                            val duration = clip.media.durationMs.coerceAtLeast(1L).toFloat()
+                            val startX = latestEditingTrimStartMs / duration * size.width
+                            val endX = latestEditingTrimEndMs / duration * size.width
+                            trimDragHandle = if (kotlin.math.abs(point.x - startX) <= kotlin.math.abs(point.x - endX)) 1 else 2
+                        }, onDrag = { change, _ ->
+                            val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val value = fraction * clip.media.durationMs
+                            if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, (latestEditingTrimEndMs - 500f).coerceAtLeast(0f))
+                            else editingTrimEndMs = value.coerceIn((latestEditingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()), clip.media.durationMs.toFloat())
+                            change.consume()
+                        })
+                    }) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                         trimFilmstrip.forEach { frame ->
                             Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) {
@@ -3409,12 +3359,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("IN  •  ${editingTrimStartMs / 1000f}s", color = NeonLime, fontSize = 10.sp)
-                    Text("OUT  •  ${editingTrimEndMs / 1000f}s", color = NeonLime, fontSize = 10.sp)
+                    Text("IN", color = NeonLime, fontSize = 10.sp)
+                    Text("OUT", color = NeonLime, fontSize = 10.sp)
                 }
                 Text("Drag either edge to trim. The preview above plays this clip.", color = TextDim, fontSize = 9.sp)
             }
-        }
         }
     }
 }
