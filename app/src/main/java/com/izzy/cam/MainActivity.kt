@@ -3014,7 +3014,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var draggingClipUri by remember { mutableStateOf<String?>(null) }
     var dragRemainderPx by remember { mutableFloatStateOf(0f) }
     fun persistMomentClipOrder() {
-        momentsPreferences.edit().putString("clip_order_${cacheSuffix}", clips.joinToString("\n") { it.media.uri.toString() }).apply()
+        val orderKey = "clip_order_${momentDay.lowercase()}_${if (landscapeMoments) "landscape" else "portrait"}"
+        momentsPreferences.edit().putString(orderKey, clips.joinToString("\n") { it.media.uri.toString() }).apply()
     }
     fun moveMomentClip(from: Int, to: Int) {
         if (from !in clips.indices || to !in clips.indices || from == to) return
