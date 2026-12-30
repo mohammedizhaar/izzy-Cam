@@ -1122,7 +1122,7 @@ fun VwfndrVueCameraApp() {
     var isSettingsExpanded by remember { mutableStateOf(false) }
     var showVueEditor by remember { mutableStateOf(false) }
     var showGallery by remember { mutableStateOf(false) }
-    var showMoments by remember { mutableStateOf(false) }
+    var showMoments by rememberSaveable { mutableStateOf(false) }
     var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
     var useCamera2DiscoveredLens by remember { mutableStateOf(false) }
     var discoveredLensTestStatus by remember { mutableStateOf("TEST") }
@@ -2996,7 +2996,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
-    var landscapeMoments by remember { mutableStateOf(false) }
+    var landscapeMoments by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(landscapeMoments) {
         (context as? Activity)?.requestedOrientation =
             if (landscapeMoments) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
