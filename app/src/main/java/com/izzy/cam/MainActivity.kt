@@ -1188,11 +1188,13 @@ fun VwfndrVueCameraApp() {
 
     val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
     val clipDurations = listOf(1, 2, 3, 5, 8, 10, 15, 30, 0)
-    var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", true)) }
+    var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", false)) }
     var fpsIdx by remember { mutableIntStateOf(fpsOptions.indexOf(lensPreferences.getInt("default_fps", 24)).takeIf { it >= 0 } ?: 4) }
     var clipDurIdx by remember { mutableIntStateOf(clipDurations.indexOf(lensPreferences.getInt("default_clip_seconds", 3)).takeIf { it >= 0 } ?: 2) }
     var timelapseMode by remember { mutableStateOf(lensPreferences.getString("timelapse_mode", "OFF") ?: "OFF") }
     var customTimelapseIntervalSec by remember { mutableFloatStateOf(lensPreferences.getFloat("timelapse_custom_interval_sec", 5f).coerceIn(0.1f, 3600f)) }
+    var momentsExportResolution by remember { mutableStateOf(lensPreferences.getString("moments_export_resolution", "720P") ?: "720P") }
+    LaunchedEffect(momentsExportResolution) { lensPreferences.edit().putString("moments_export_resolution", momentsExportResolution).apply() }
     LaunchedEffect(timelapseMode) { lensPreferences.edit().putString("timelapse_mode", timelapseMode).apply() }
     LaunchedEffect(customTimelapseIntervalSec) { lensPreferences.edit().putFloat("timelapse_custom_interval_sec", customTimelapseIntervalSec.coerceIn(0.1f, 3600f)).apply() }
     val timelapseIntervalSec = when (timelapseMode) {
@@ -2592,6 +2594,8 @@ fun VwfndrVueCameraApp() {
             CameraSettingsPage(
                 is1080p = is1080p,
                 onResolution = { is1080p = it },
+                momentsExportResolution = momentsExportResolution,
+                onMomentsExportResolution = { momentsExportResolution = it },
                 currentFps = currentFps,
                 fpsOptions = fpsOptions,
                 onFps = { fpsIdx = fpsOptions.indexOf(it).coerceAtLeast(0) },
@@ -2801,9 +2805,25 @@ private fun renderMomentsMontage(
     clips: List<MomentClip>,
     outputFile: File,
     landscape: Boolean = false,
+    exportResolution: String = "720P",
     onComplete: (Boolean, String?) -> Unit
 ) {
     try {
+        val sourceLongEdge = if (exportResolution == "AUTO") clips.maxOfOrNull { clip ->
+            runCatching {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(context, clip.media.uri)
+                        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                        maxOf(width, height)
+                    } finally { retriever.release() }
+                }
+            }.getOrDefault(0)
+        } ?: 0 else if (exportResolution == "1080P") 1920 else 1280
+        val use1080 = when (exportResolution) { "1080P" -> true; "AUTO" -> sourceLongEdge > 1280; else -> false }
+        val outputWidth = if (landscape) { if (use1080) 1920 else 1280 } else { if (use1080) 1080 else 720 }
+        val outputHeight = if (landscape) { if (use1080) 1080 else 720 } else { if (use1080) 1920 else 1280 }
         val editedItems = mutableListOf<EditedMediaItem>()
         clips.forEach { clip ->
             val sourceStart = clip.trimStartMs.coerceAtLeast(0L)
@@ -2822,8 +2842,8 @@ private fun renderMomentsMontage(
                 .build()
             val effects = listOf(
                 Presentation.createForWidthAndHeight(
-                    if (landscape) 1920 else 1080,
-                    if (landscape) 1080 else 1920,
+                    outputWidth,
+                    outputHeight,
                     Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 )
             )
@@ -3143,9 +3163,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
 
-    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments) {
+    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, momentsExportResolution) {
         if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
-        val signatureKey = "clip_signature_${cacheSuffix}"
+        val signatureKey = "clip_signature_${cacheSuffix}_${momentsExportResolution}"
         if (clips.isEmpty()) {
             renderVersion += 1
             previewFile = null
@@ -3159,7 +3179,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
-            renderMomentsMontage(context, clips.toList(), output, landscapeMoments) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, momentsExportResolution) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
@@ -3193,7 +3213,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         if (clips.isNotEmpty() && !isBuilding && !isExporting) {
             isExporting = true
             val output = File(context.cacheDir, "izzy_moments_export_${System.currentTimeMillis()}.mp4")
-            renderMomentsMontage(context, clips.toList(), output, landscapeMoments) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, momentsExportResolution) { success, error ->
                 val saved = success && saveMomentsVideoToGallery(context, output)
                 output.delete()
                 isExporting = false
@@ -3833,6 +3853,8 @@ fun VwfndrGridCell(
 fun CameraSettingsPage(
     is1080p: Boolean,
     onResolution: (Boolean) -> Unit,
+    momentsExportResolution: String,
+    onMomentsExportResolution: (String) -> Unit,
     currentFps: Int,
     fpsOptions: List<Int>,
     onFps: (Int) -> Unit,
@@ -3916,7 +3938,10 @@ fun CameraSettingsPage(
             }
             SettingsChoiceRow("Save original too", if (saveOriginalToo) "ON" else "OFF", "OFF BY DEFAULT • KEEP AN UNGRADED COPY") { onSaveOriginalToo(!saveOriginalToo) }
             Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            SettingsChoiceRow("resolution", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }
+            SettingsChoiceRow("recording resolution", if (is1080p) "1080P" else "720P", "DEFAULT 720P • TAP TO CHANGE") { onResolution(!is1080p) }
+            SettingsChoiceRow("Moments export", momentsExportResolution, "720P DEFAULT • AUTO MATCHES SOURCES UP TO 1080P") {
+                onMomentsExportResolution(when (momentsExportResolution) { "720P" -> "AUTO"; "AUTO" -> "1080P"; else -> "720P" })
+            }
             SettingsChoiceRow("frame rate", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
             Text("The selected FPS is a capture target; CameraX and the selected lens may use the nearest supported range. Below 24 FPS is finalized during export. 48/60/120 FPS require matching camera hardware support.", color = TextDim, fontSize = 10.sp)
             SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
