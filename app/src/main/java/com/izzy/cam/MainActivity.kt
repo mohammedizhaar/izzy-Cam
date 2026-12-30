@@ -108,6 +108,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -3202,19 +3203,22 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
                 if (!landscapeMoments) {
-                    Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(44.dp)
-                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.58f)),
+                    Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(84.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(Color.White),
                         contentAlignment = Alignment.Center) {
-                        Text("◉", color = NeonLime, fontSize = 25.sp)
+                        Image(painterResource(R.drawable.ic_moments_brand), "Moments",
+                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     }
                     Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                             .clickable { landscapeMoments = true }, contentAlignment = Alignment.Center) {
-                            Text("↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                            Image(painterResource(R.drawable.ic_orientation_switch), "Switch to landscape",
+                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
                         }
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                             .clickable { onClose() }, contentAlignment = Alignment.Center) {
-                            Text("◎", color = NeonLime, fontSize = 26.sp)
+                            Image(painterResource(R.drawable.ic_izzycam_mark), "Open camera",
+                                Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
                         }
                     }
                 }
@@ -3326,21 +3330,22 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         Modifier.align(Alignment.TopStart).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Box(Modifier.size(44.dp).clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.58f))
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                             .clickable { onClose() }, contentAlignment = Alignment.Center) {
-                            Text("◎", color = NeonLime, fontSize = 26.sp)
+                            Image(painterResource(R.drawable.ic_izzycam_mark), "Open camera",
+                                Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
                         }
-                        Box(Modifier.size(44.dp).clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.58f))
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                             .clickable { landscapeMoments = false }, contentAlignment = Alignment.Center) {
-                            Text("↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                            Image(painterResource(R.drawable.ic_orientation_switch), "Switch to portrait",
+                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
                         }
                     }
-                    Box(Modifier.align(Alignment.BottomStart).padding(12.dp).size(44.dp)
-                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.58f)),
+                    Box(Modifier.align(Alignment.BottomStart).padding(12.dp).size(84.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(Color.White),
                         contentAlignment = Alignment.Center) {
-                        Text("◉", color = NeonLime, fontSize = 25.sp)
+                        Image(painterResource(R.drawable.ic_moments_brand), "Moments",
+                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     }
                 }
                 Column(
