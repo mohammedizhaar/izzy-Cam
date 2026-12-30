@@ -3104,7 +3104,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     val todayClips = loadedTodayClips ?: emptyList()
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
     // Moments is portrait-only. Keep the camera activity in portrait while it is open.
-    val landscapeMoments = false
+    var landscapeMoments by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
