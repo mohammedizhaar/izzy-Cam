@@ -2592,6 +2592,15 @@ fun VwfndrVueCameraApp() {
                 .width(36.dp)
                 .systemGestureExclusion()
         )
+        // Keep the Moments swipe on the left edge from being consumed by
+        // Android's system Back gesture.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(36.dp)
+                .systemGestureExclusion()
+        )
 
         if (showSettingsPage) {
             CameraSettingsPage(
