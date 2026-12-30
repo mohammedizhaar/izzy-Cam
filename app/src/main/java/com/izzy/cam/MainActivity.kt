@@ -3189,10 +3189,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     isBuilding -> Text("Preparing Moments…", color = TextBright, fontSize = 15.sp)
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
-                Text("MOMENTS", Modifier.align(Alignment.TopStart).graphicsLayer { rotationZ = if (landscapeMoments) 90f else 0f }.padding(16.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                    color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                         .clickable { landscapeMoments = !landscapeMoments }, contentAlignment = Alignment.Center) {
@@ -3236,7 +3232,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Column(Modifier.fillMaxWidth().background(Color(0xFF080808)).padding(top = 7.dp, bottom = 7.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("▶  Moments", Modifier.graphicsLayer { rotationZ = if (landscapeMoments) 90f else 0f }, color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
                             Text(period, color = if (momentDay == period) Color.Black else TextDim, fontSize = 8.sp,
@@ -3276,16 +3271,24 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 }
                             }
                         }
-                        Column(Modifier.width(46.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                                .clickable {
-                                    clips.getOrNull(selectedClipIndex)?.let {
-                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat(); isEditingTrim = true
-                                    }
-                                }, contentAlignment = Alignment.Center) { Text("✎", color = TextBright, fontSize = 22.sp) }
-                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                                .clickable { removeClip(selectedClipIndex) }, contentAlignment = Alignment.Center) {
-                                Text("▤", color = TextBright, fontSize = 21.sp)
+                        Column(Modifier.width(64.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("EDIT", "CROP", "TRIM").forEach { tool ->
+                                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                                    .background(if (tool == "TRIM") NeonLime.copy(alpha = 0.16f) else CellSurface)
+                                    .clickable {
+                                        val clip = clips.getOrNull(selectedClipIndex)
+                                        when (tool) {
+                                            "EDIT", "TRIM" -> if (clip != null) {
+                                                editingTrimStartMs = clip.trimStartMs.toFloat()
+                                                editingTrimEndMs = clip.trimEndMs.toFloat()
+                                                isEditingTrim = true
+                                            } else Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                                            "CROP" -> Toast.makeText(context, "Crop tool is not available yet", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }, contentAlignment = Alignment.Center) {
+                                    Text(tool, color = if (tool == "TRIM") NeonLime else TextBright,
+                                        fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                         Box(Modifier.padding(start = 6.dp).width(36.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
@@ -3301,7 +3304,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     Box(Modifier.weight(1f).fillMaxHeight()) { previewContent() }
                     Column(Modifier.width(190.dp).fillMaxHeight().background(Color(0xFF080808)).padding(9.dp)) {
-                        Text("▶  Moments", Modifier.graphicsLayer { rotationZ = 90f }.padding(vertical = 6.dp), color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
                                 Text(period, color = if (momentDay == period) Color.Black else TextDim, fontSize = 7.sp,
@@ -3336,18 +3338,31 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 7.dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                                .clickable {
-                                    clips.getOrNull(selectedClipIndex)?.let {
-                                        editingTrimStartMs = it.trimStartMs.toFloat(); editingTrimEndMs = it.trimEndMs.toFloat(); isEditingTrim = true
-                                    }
-                                }, contentAlignment = Alignment.Center) { Text("✎", color = TextBright, fontSize = 22.sp) }
-                            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                                .clickable { removeClip(selectedClipIndex) }, contentAlignment = Alignment.Center) { Text("▤", color = TextBright, fontSize = 21.sp) }
-                            Box(Modifier.weight(0.7f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                                .clickable { importVideoLauncher.launch(arrayOf("video/*")) }, contentAlignment = Alignment.Center) { Text("+", color = NeonLime, fontSize = 22.sp) }
+                        Column(Modifier.fillMaxWidth().padding(top = 7.dp).weight(0.34f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("EDIT", "CROP", "TRIM").forEach { tool ->
+                                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                                    .background(if (tool == "TRIM") NeonLime.copy(alpha = 0.16f) else CellSurface)
+                                    .clickable {
+                                        val clip = clips.getOrNull(selectedClipIndex)
+                                        when (tool) {
+                                            "EDIT", "TRIM" -> if (clip != null) {
+                                                editingTrimStartMs = clip.trimStartMs.toFloat()
+                                                editingTrimEndMs = clip.trimEndMs.toFloat()
+                                                isEditingTrim = true
+                                            } else Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                                            "CROP" -> Toast.makeText(context, "Crop tool is not available yet", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }, contentAlignment = Alignment.Center) {
+                                    Text(tool, color = if (tool == "TRIM") NeonLime else TextBright,
+                                        fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
+                        Box(Modifier.fillMaxWidth().weight(0.12f).padding(top = 4.dp)
+                            .clip(RoundedCornerShape(5.dp)).background(CellSurface)
+                            .clickable { importVideoLauncher.launch(arrayOf("video/*")) },
+                            contentAlignment = Alignment.Center) { Text("+", color = NeonLime, fontSize = 22.sp) }
                     }
                 }
                 // Keep Moments immersive in landscape too; no camera-mode bottom navigation.
