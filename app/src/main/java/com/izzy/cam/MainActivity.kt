@@ -2202,6 +2202,38 @@ fun VwfndrVueCameraApp() {
                         }
                     }
                 }
+                if (!isRecording && !isTimelapseRecording) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 14.dp, end = 14.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .border(1.dp, NeonLime.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showMoments = true
+                            }
+                            .padding(horizontal = 15.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = "Open Moments",
+                            tint = NeonLime,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            "MOMENTS",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
+
                 if (isTimelapseRecording) {
                     val elapsedSeconds = timelapseElapsedMs / 1000L
                     val elapsedLabel = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60L, elapsedSeconds % 60L)
