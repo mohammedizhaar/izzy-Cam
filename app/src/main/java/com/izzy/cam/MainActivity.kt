@@ -410,36 +410,54 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PermissionGate() {
     val context = LocalContext.current
-    val permissions = remember {
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-            arrayOf(
-                Manifest.permission.CAMERA,
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
+    val corePermissions = remember {
+        arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+    }
+    val mediaPermissions = remember {
+        when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
             )
-        } else {
-            arrayOf(
-                Manifest.permission.CAMERA,
-                Manifest.permission.RECORD_AUDIO
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            )
+            else -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
             )
         }
     }
-    var granted by remember {
-        mutableStateOf(permissions.all {
+    val requestedPermissions = remember {
+        (corePermissions + mediaPermissions).distinct().toTypedArray()
+    }
+    var coreGranted by remember {
+        mutableStateOf(corePermissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         })
     }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        granted = result.values.all { it }
+    ) {
+        // Camera use must not be blocked if the user declines media access.
+        coreGranted = corePermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
     }
 
     LaunchedEffect(Unit) {
-        if (!granted) launcher.launch(permissions)
+        val missing = requestedPermissions.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
 
-    if (granted) {
+    if (coreGranted) {
         VwfndrVueCameraApp()
     } else {
         Box(
@@ -453,7 +471,7 @@ fun PermissionGate() {
                 color = TextBright,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { launcher.launch(permissions) }
+                modifier = Modifier.clickable { launcher.launch(requestedPermissions) }
             )
         }
     }
@@ -2218,7 +2236,11 @@ fun VwfndrVueCameraApp() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Text("▶", color = NeonLime, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Image(
+                            painter = painterResource(R.drawable.ic_moments_brand),
+                            contentDescription = "Moments",
+                            modifier = Modifier.size(24.dp)
+                        )
                         Text(
                             "MOMENTS",
                             color = Color.White,
