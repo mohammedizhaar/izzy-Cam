@@ -3393,13 +3393,15 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     previewContent()
 
                     Box(
-                        Modifier.align(Alignment.TopStart).padding(12.dp).size(76.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                        Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp).size(42.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painterResource(R.drawable.ic_moments_brand), "Moments",
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit
+                            painterResource(R.drawable.ic_moments_brand),
+                            "Moments",
+                            Modifier.size(30.dp),
+                            contentScale = ContentScale.Fit,
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(NeonLime)
                         )
                     }
 
@@ -3414,7 +3416,9 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         ) {
                             Image(
                                 painterResource(R.drawable.ic_izzycam_mark), "Open camera",
-                                Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit
+                                Modifier.fillMaxSize().padding(5.dp),
+                                contentScale = ContentScale.Fit,
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(NeonLime)
                             )
                         }
                     }
@@ -3981,7 +3985,8 @@ private fun CameraReturnIcon(onClick: () -> Unit) {
             painter = painterResource(R.drawable.ic_izzycam_mark),
             contentDescription = "Open camera",
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit
+            contentScale = ContentScale.Fit,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(NeonLime)
         )
     }
 }
