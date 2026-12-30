@@ -3383,8 +3383,11 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     isEditingTrim = true
                 } else Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
                 "CROP", "TRANSITION", "FILTER" ->
-                    Toast.makeText(context, "$tool editor is coming next", Toast.LENGT        {
-            Column(Modifier.fillMaxSize().background(BgBlack)) {
+                    Toast.makeText(context, "$tool editor is coming next", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        Column(Modifier.fillMaxSize().background(BgBlack)) {
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     previewContent()
 
@@ -3540,8 +3543,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         }
                     }
                 }
-            }
-        }                }
             }
         }
 
