@@ -3070,7 +3070,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
-        val savedOrder = momentsPreferences.getString("clip_order_${cacheSuffix}", "").orEmpty().lines().filter { it.isNotBlank() }
+        val savedOrder = momentsPreferences.getString("clip_order_${momentDay.lowercase()}_${if (landscapeMoments) "landscape" else "portrait"}", "").orEmpty().lines().filter { it.isNotBlank() }
         val orderIndex = savedOrder.withIndex().associate { it.value to it.index }
         val ordered = refreshed.sortedWith(compareBy<MomentClip> { orderIndex[it.media.uri.toString()] ?: Int.MAX_VALUE }
             .thenBy { it.media.dateAdded })
