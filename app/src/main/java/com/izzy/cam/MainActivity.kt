@@ -975,12 +975,12 @@ fun VwfndrVueCameraApp() {
                 .getBoolean("camera2_lens_discovery_enabled", false)
         )
     }
-    LaunchedEffect(context, camera2DiscoveryEnabled) {
+    LaunchedEffect(context, camera2DiscoveryEnabled, showSettingsPage) {
         val result = withContext(Dispatchers.IO) {
             val lenses = runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
             val hardware = runCatching { probeCameraHardware(context) }.getOrElse { emptyList() }
             val legacy = runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() }
-            val camera2 = if (camera2DiscoveryEnabled) {
+            val camera2 = if (camera2DiscoveryEnabled && showSettingsPage) {
                 runCatching { Camera2LensDiscoverer.discover(context) }
                     .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
             } else Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
