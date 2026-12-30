@@ -1021,7 +1021,11 @@ fun VwfndrVueCameraApp() {
             it.facing == CameraCharacteristics.LENS_FACING_BACK && !isAdvancedCamera2Entry(it) &&
             allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
-    val selectableCamera2Entries = camera2LensControlEntries.filter { it.cameraId in enabledCamera2Ids }
+    // Keep diagnostic-disabled IDs out of the selectable path, and only expose
+    // explicitly opted-in, non-advanced additional lenses to the normal lens rail.
+    val selectableCamera2Entries = camera2LensControlEntries.filter {
+        it.cameraId in enabledCamera2Ids && it.cameraId !in disabledCamera2Ids
+    }
     val advancedCamera2Entries = camera2DiscoveryReport.entries.filter {
         camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
             it.facing == CameraCharacteristics.LENS_FACING_BACK && isAdvancedCamera2Entry(it)
@@ -1719,7 +1723,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, allLensOptions, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId, useCamera2DiscoveredLens, stabilizationMode) {
+    LaunchedEffect(lensIdx, lensOptions, allLensOptions, enabledCamera2Ids, is1080p, fpsIdx, isPhotoMode, cameraRestartToken, selectedCamera2LensId, useCamera2DiscoveredLens, stabilizationMode) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
@@ -2606,6 +2610,8 @@ fun VwfndrVueCameraApp() {
                     val next = if (id in enabledCamera2Ids) enabledCamera2Ids - id else enabledCamera2Ids + id
                     enabledCamera2Ids = next
                     lensPreferences.edit().putStringSet("enabled_camera2_lens_ids", next).apply()
+                    // Bring the lens ruler into view as soon as an additional lens is enabled.
+                    if (id in next) activeDialTarget = DialTarget.LENS
                     if (selectedCamera2LensId == id && id !in next) {
                         selectedCamera2LensId = null
                         useCamera2DiscoveredLens = false
