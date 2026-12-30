@@ -2045,7 +2045,6 @@ fun VwfndrVueCameraApp() {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
-                    val beganAtLeftEdge = down.position.x <= 36.dp.toPx()
                     var totalX = 0f
                     var totalY = 0f
                     var navigated = false
@@ -2060,10 +2059,6 @@ fun VwfndrVueCameraApp() {
                                 navigated = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showGallery = true
-                            } else if (beganAtLeftEdge && totalX > 64.dp.toPx()) {
-                                navigated = true
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showMoments = true
                             }
                         }
                     } while (event.changes.any { it.pressed })
@@ -2116,6 +2111,23 @@ fun VwfndrVueCameraApp() {
                             }
                         },
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+                // Dedicated Moments shortcut; avoids edge-swipe navigation.
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(12.dp).size(46.dp)
+                        .clip(CircleShape).background(Color.White)
+                        .clickable(enabled = !isRecording) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showMoments = true
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painterResource(R.drawable.ic_moments_brand),
+                        contentDescription = "Open Moments",
+                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
                 if (isRecording && !isTimelapseRecording && recordingMode == "NORMAL") {
@@ -2592,16 +2604,6 @@ fun VwfndrVueCameraApp() {
                 .width(36.dp)
                 .systemGestureExclusion()
         )
-        // Keep the Moments swipe on the left edge from being consumed by
-        // Android's system Back gesture.
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .width(36.dp)
-                .systemGestureExclusion()
-        )
-
         if (showSettingsPage) {
             CameraSettingsPage(
                 is1080p = is1080p,
