@@ -1484,7 +1484,9 @@ fun VwfndrVueCameraApp() {
                                 ) { graded, message ->
                                     if (!graded) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                     if (savedUri.scheme == "file") {
-                                        MediaScannerConnection.scanFile(context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null)
+                                        savedUri.path?.takeIf { it.isNotBlank() }?.let { path ->
+                                            MediaScannerConnection.scanFile(context, arrayOf(path), arrayOf("video/mp4"), null)
+                                        }
                                     }
                                     if (resumeAfterLensSwitch) {
                                         resumeAfterLensSwitch = false
@@ -1569,7 +1571,7 @@ fun VwfndrVueCameraApp() {
                                     context.contentResolver.openOutputStream(uri)?.use { outputStream ->
                                         outputStream.write(gradedBytes)
                                     } ?: throw IllegalStateException("Could not write photo")
-                                    if (saveOriginalToo) {
+                                    if (saveOriginalToo && activeFilter != FilmFilter.NATURAL) {
                                         val originalValues = ContentValues().apply {
                                             put(MediaStore.Images.Media.DISPLAY_NAME, name.removeSuffix(".jpg") + "_ORIGINAL.jpg")
                                             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -1595,7 +1597,7 @@ fun VwfndrVueCameraApp() {
                                 val destination = File(directory, name)
                                 destination.writeBytes(gradedBytes)
                                 val paths = mutableListOf(destination.absolutePath)
-                                if (saveOriginalToo) {
+                                if (saveOriginalToo && activeFilter != FilmFilter.NATURAL) {
                                     val original = File(directory, name.removeSuffix(".jpg") + "_ORIGINAL.jpg")
                                     original.writeBytes(originalBytes)
                                     paths.add(original.absolutePath)
@@ -3813,7 +3815,15 @@ private fun loadFullGalleryImage(context: Context, uri: Uri): Bitmap? = try {
 
 @Composable
 fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
-    val media = remember { mutableStateListOf<GalleryMedia>().apply { addAll(queryIzzyGallery(context)) } }
+    val media = remember { mutableStateListOf<GalleryMedia>() }
+    var isLoadingMedia by remember { mutableStateOf(true) }
+    LaunchedEffect(context) {
+        isLoadingMedia = true
+        val loadedMedia = withContext(Dispatchers.IO) { queryIzzyGallery(context) }
+        media.clear()
+        media.addAll(loadedMedia)
+        isLoadingMedia = false
+    }
     var selectedItem by remember { mutableStateOf<GalleryMedia?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryMedia?>(null) }
     Box(
@@ -3837,7 +3847,11 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
                 }
                 CameraReturnIcon(onClick = onClose)
             }
-            if (media.isEmpty()) {
+            if (isLoadingMedia) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("LOADING GALLERY", color = TextDim, fontSize = 11.sp)
+                }
+            } else if (media.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Your Izzy Cam photos and clips will appear here.", color = TextDim, fontSize = 13.sp)
                 }
