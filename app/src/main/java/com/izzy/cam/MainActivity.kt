@@ -116,6 +116,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -389,6 +392,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Hide the notification/status bar globally and draw the camera UI edge-to-edge.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.statusBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         setContent {
             PermissionGate()
         }
@@ -984,13 +993,15 @@ fun VwfndrVueCameraApp() {
             val camera2 = if (camera2DiscoveryEnabled && showSettingsPage) {
                 runCatching { Camera2LensDiscoverer.discover(context) }
                     .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
-            } else Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+            } else null
             Triple(Triple(lenses, hardware, legacy), camera2, Unit)
         }
         allLensOptions = result.first.first
         allCameraHardware = result.first.second
         legacyCameraInventory = result.first.third
-        camera2DiscoveryReport = result.second
+        // Preserve the last inventory after leaving Settings; clearing it removed
+        // every opted-in Camera2 lens from the viewfinder selector.
+        result.second?.let { camera2DiscoveryReport = it }
     }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
@@ -1063,6 +1074,15 @@ fun VwfndrVueCameraApp() {
     // Every enabled, eligible lens has its own discrete slider position.
     val normalLensOptions = lensOptions
     var lensIdx by remember { mutableIntStateOf(0) }
+    var pendingCamera2LensSelection by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingCamera2LensSelection, lensOptions) {
+        val cameraId = pendingCamera2LensSelection ?: return@LaunchedEffect
+        val index = lensOptions.indexOfFirst { it.useDirectIdFilter && it.cameraId == cameraId }
+        if (index >= 0) {
+            lensIdx = index
+            pendingCamera2LensSelection = null
+        }
+    }
 
     var activeFilter by remember {
         mutableStateOf(runCatching { FilmFilter.valueOf(lensPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name) }.getOrDefault(FilmFilter.NATURAL))
@@ -2609,7 +2629,10 @@ fun VwfndrVueCameraApp() {
                     enabledCamera2Ids = next
                     lensPreferences.edit().putStringSet("enabled_camera2_lens_ids", next).apply()
                     // Bring the lens ruler into view as soon as an additional lens is enabled.
-                    if (id in next) activeDialTarget = DialTarget.LENS
+                    if (id in next) {
+                        activeDialTarget = DialTarget.LENS
+                        pendingCamera2LensSelection = id
+                    }
                     if (selectedCamera2LensId == id && id !in next) {
                         selectedCamera2LensId = null
                         useCamera2DiscoveredLens = false
