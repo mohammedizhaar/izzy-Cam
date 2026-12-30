@@ -3301,8 +3301,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     Box(Modifier.weight(1f).fillMaxHeight()) { previewContent() }
                     Column(Modifier.width(190.dp).fillMaxHeight().background(Color(0xFF080808)).padding(9.dp)) {
-                        Text("▶  Moments", Modifier.graphicsLayer { rotationZ = 90f }.padding(vertical = 6.dp), color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(vertical = 6.dp))
+                        Text("▶  Moments", Modifier.graphicsLayer { rotationZ = 90f }.padding(vertical = 6.dp), color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
                                 Text(period, color = if (momentDay == period) Color.Black else TextDim, fontSize = 7.sp,
