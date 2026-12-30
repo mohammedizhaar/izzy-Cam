@@ -2218,12 +2218,7 @@ fun VwfndrVueCameraApp() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Movie,
-                            contentDescription = "Open Moments",
-                            tint = NeonLime,
-                            modifier = Modifier.size(17.dp)
-                        )
+                        Text("▶", color = NeonLime, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "MOMENTS",
                             color = Color.White,
