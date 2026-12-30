@@ -2596,7 +2596,13 @@ fun VwfndrVueCameraApp() {
                     }
                 },
                 disabledCamera2Ids = disabledCamera2Ids,
+                enabledCamera2Ids = enabledCamera2Ids,
                 onToggleCamera2Id = { id ->
+                    val next = if (id in disabledCamera2Ids) disabledCamera2Ids - id else disabledCamera2Ids + id
+                    disabledCamera2Ids = next
+                    lensPreferences.edit().putStringSet("disabled_camera2_ids", next).apply()
+                },
+                onToggleCamera2Lens = { id ->
                     val next = if (id in enabledCamera2Ids) enabledCamera2Ids - id else enabledCamera2Ids + id
                     enabledCamera2Ids = next
                     lensPreferences.edit().putStringSet("enabled_camera2_lens_ids", next).apply()
@@ -3746,7 +3752,9 @@ fun CameraSettingsPage(
     camera2DiscoveryEnabled: Boolean,
     onToggleCamera2Discovery: (Boolean) -> Unit,
     disabledCamera2Ids: Set<String>,
+    enabledCamera2Ids: Set<String>,
     onToggleCamera2Id: (String) -> Unit,
+    onToggleCamera2Lens: (String) -> Unit,
     onRescanCamera2: () -> Unit,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
@@ -4076,7 +4084,7 @@ fun CameraSettingsPage(
                         val enabled = entry.cameraId in enabledCamera2Ids
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
-                                .clickable { onToggleCamera2Id(entry.cameraId) }.padding(13.dp),
+                                .clickable { onToggleCamera2Lens(entry.cameraId) }.padding(13.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
