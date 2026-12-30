@@ -2599,8 +2599,15 @@ fun VwfndrVueCameraApp() {
             }
         }
 
-        // Reserve the narrow right edge for the in-app gallery gesture rather
-        // than letting Android's back gesture swallow the swipe.
+        // Reserve both horizontal navigation edges from Android system gestures:
+        // swipe right from the left edge opens Moments; swipe left from the right opens Gallery.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(36.dp)
+                .systemGestureExclusion()
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
