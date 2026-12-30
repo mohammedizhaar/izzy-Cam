@@ -3105,10 +3105,12 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
     // Keep the two Moments layouts independent and restore the camera orientation on exit.
     var landscapeMoments by rememberSaveable { mutableStateOf(false) }
+    // Do not force a redundant portrait configuration when Moments first opens:
+    // the activity is already portrait by default. Only request landscape on demand.
     LaunchedEffect(landscapeMoments) {
-        (context as? Activity)?.requestedOrientation =
-            if (landscapeMoments) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (landscapeMoments) {
+            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
