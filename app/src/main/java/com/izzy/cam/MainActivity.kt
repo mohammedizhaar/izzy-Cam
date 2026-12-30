@@ -3201,7 +3201,12 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
                 if (landscapeMoments) {
-                    Column(Modifier.align(Alignment.TopStart).padding(12.dp),
+                    Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(44.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.58f)),
+                        contentAlignment = Alignment.Center) {
+                        Text("◉", color = NeonLime, fontSize = 25.sp)
+                    }
+                    Column(Modifier.align(Alignment.TopEnd).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                             .clickable { onClose() }, contentAlignment = Alignment.Center) {
@@ -3212,11 +3217,12 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             Text("↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
                         }
                     }
-                    Text("MOMENTS", Modifier.align(Alignment.BottomStart).padding(12.dp)
-                        .clip(RoundedCornerShape(7.dp)).background(Color.Black.copy(alpha = 0.58f))
-                        .graphicsLayer { rotationZ = 90f }.padding(horizontal = 12.dp, vertical = 8.dp),
-                        color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 } else {
+                    Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(44.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.58f)),
+                        contentAlignment = Alignment.Center) {
+                        Text("◉", color = NeonLime, fontSize = 25.sp)
+                    }
                     Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                             .clickable { landscapeMoments = true }, contentAlignment = Alignment.Center) {
@@ -3227,10 +3233,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             Text("◎", color = NeonLime, fontSize = 26.sp)
                         }
                     }
-                    Text("◉  MOMENTS", Modifier.align(Alignment.BottomStart).padding(12.dp)
-                        .clip(RoundedCornerShape(7.dp)).background(Color.Black.copy(alpha = 0.58f))
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
-                        color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
