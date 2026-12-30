@@ -2597,7 +2597,7 @@ fun VwfndrVueCameraApp() {
             CameraSettingsPage(
                 is1080p = is1080p,
                 onResolution = { is1080p = it },
-                momentsExportResolution = momentsExportResolution,
+                exportResolution = momentsExportResolution,
                 onMomentsExportResolution = { momentsExportResolution = it },
                 currentFps = currentFps,
                 fpsOptions = fpsOptions,
