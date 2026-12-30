@@ -3685,6 +3685,8 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         }
     }
 
+}
+
 private fun loadGalleryThumbnail(context: Context, item: GalleryMedia): Bitmap? {
     val stored = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
