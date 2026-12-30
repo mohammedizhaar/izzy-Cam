@@ -3194,11 +3194,42 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     LaunchedEffect(todayClips, yesterdayClips, importedClips.size, removedClipUris.size, momentDay, landscapeMoments) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val daySource = if (momentDay == "YESTERDAY") yesterdayClips else todayClips
-        val source = if (momentDay == "CUSTOM") importedClips.map { it.media }.filter { it.isLandscape == landscapeMoments }
-            else daySource.filter { it.isLandscape == landscapeMoments }
-        val combined = source.distinctBy { it.uri.toString() }
-        val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
-            previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
+        val refreshed = if (momentDay == "CUSTOM") {
+            importedClips
+                .filter { it.media.isLandscape == landscapeMoments }
+                .distinctBy { it.media.uri.toString() }
+                .filterNot { it.media.uri.toString() in removedClipUris }
+                .map { clip -> previous[clip.media.uri.toString()]?.copy(media = clip.media) ?: clip }
+        } else {
+            // Portrait auto-selection is capped at 60 seconds. The final auto clip
+            // is trimmed to the remaining time; imported clips are manual additions
+            // and are deliberately not included in this automatic limit.
+            val autoSelected = mutableListOf<MomentClip>()
+            var autoDurationMs = 0L
+            daySource
+                .filter { it.isLandscape == landscapeMoments }
+                .distinctBy { it.uri.toString() }
+                .filterNot { it.uri.toString() in removedClipUris }
+                .sortedBy { it.dateAdded }
+                .forEach { media ->
+                    val remainingMs = 60_000L - autoDurationMs
+                    if (remainingMs > 0L) {
+                        val clip = previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
+                        val selectedClip = if (clip.keptDurationMs > remainingMs) {
+                            clip.copy(trimEndMs = (clip.trimStartMs + remainingMs).coerceAtMost(media.durationMs))
+                        } else clip
+                        if (selectedClip.keptDurationMs > 0L) {
+                            autoSelected.add(selectedClip)
+                            autoDurationMs += selectedClip.keptDurationMs
+                        }
+                    }
+                }
+            val manuallyAdded = importedClips
+                .filter { it.media.isLandscape == landscapeMoments }
+                .filterNot { it.media.uri.toString() in removedClipUris }
+                .filterNot { imported -> autoSelected.any { it.media.uri == imported.media.uri } }
+                .map { clip -> previous[clip.media.uri.toString()]?.copy(media = clip.media) ?: clip }
+            autoSelected + manuallyAdded
         }
         val savedOrder = momentsPreferences.getString("clip_order_${momentDay.lowercase()}_${if (landscapeMoments) "landscape" else "portrait"}", "").orEmpty().lines().filter { it.isNotBlank() }
         val orderIndex = savedOrder.withIndex().associate { it.value to it.index }
