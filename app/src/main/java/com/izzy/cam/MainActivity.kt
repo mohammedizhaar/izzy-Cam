@@ -1166,6 +1166,9 @@ fun VwfndrVueCameraApp() {
     var cameraRestartToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(showSettingsPage) {
         if (showSettingsPage) {
+            // Settings is an explicit user request to manage lens visibility.
+            // Load the standard lens list here, never during app startup.
+            lensInventoryRequested = true
             cameraXInventory = runCatching {
                 val provider = ProcessCameraProvider.getInstance(context).get()
                 provider.availableCameraInfos.map { info ->
@@ -2789,6 +2792,7 @@ fun VwfndrVueCameraApp() {
 data class GalleryMedia(val uri: Uri, val mimeType: String, val displayName: String, val dateAdded: Long, val durationMs: Long = 0L, val isLandscape: Boolean? = null)
 
 private fun queryTodaysIzzyVideos(context: Context, daysAgo: Int = 0): List<GalleryMedia> {
+    return try {
     val day = java.util.Calendar.getInstance().apply {
         add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
         set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
@@ -2837,7 +2841,12 @@ private fun queryTodaysIzzyVideos(context: Context, daysAgo: Int = 0): List<Gall
             }
         }
     }
-    return result.distinctBy { it.uri.toString() }.sortedBy { it.dateAdded }
+    result.distinctBy { it.uri.toString() }.sortedBy { it.dateAdded }
+    } catch (_: SecurityException) {
+        emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
 }
 
 private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
@@ -3094,11 +3103,10 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val yesterdayClips = loadedYesterdayClips ?: emptyList()
-    var landscapeMoments by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(landscapeMoments) {
-        (context as? Activity)?.requestedOrientation =
-            if (landscapeMoments) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    // Moments is portrait-only. Keep the camera activity in portrait while it is open.
+    val landscapeMoments = false
+    LaunchedEffect(Unit) {
+        (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -3376,16 +3384,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                         Modifier.align(Alignment.TopEnd).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(Color.White)
-                                .clickable { landscapeMoments = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painterResource(R.drawable.ic_orientation_switch), "Switch to landscape",
-                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit
-                            )
-                        }
                         Box(
                             Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                                 .clickable { onClose() },
