@@ -3089,20 +3089,6 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () -> Unit) {
-    val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
-        while (true) {
-            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
-            delay(4_000L)
-        }
-    }
-    val loadedYesterdayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
-        while (true) {
-            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 1) }
-            delay(4_000L)
-        }
-    }
-    val todayClips = loadedTodayClips ?: emptyList()
-    val yesterdayClips = loadedYesterdayClips ?: emptyList()
     // Keep the two Moments layouts independent and restore the camera orientation on exit.
     var landscapeMoments by rememberSaveable { mutableStateOf(false) }
     // Do not force a redundant portrait configuration when Moments first opens:
@@ -3117,7 +3103,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
             (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
-    var momentDay by remember { mutableStateOf("TODAY") }
+    val momentDay = "CUSTOM"
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
     val clips = remember { mutableStateListOf<MomentClip>() }
     val importedClips = remember { mutableStateListOf<MomentClip>() }
@@ -3205,11 +3191,9 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
             .putStringSet("removed_clip_uris", removedClipUris.toSet())
             .apply()
     }
-    LaunchedEffect(todayClips, yesterdayClips, importedClips.size, removedClipUris.size, momentDay, landscapeMoments) {
+    LaunchedEffect(importedClips.size, removedClipUris.size, landscapeMoments) {
         val previous = clips.associateBy { it.media.uri.toString() }
-        val daySource = if (momentDay == "YESTERDAY") yesterdayClips else todayClips
-        val source = if (momentDay == "CUSTOM") importedClips.map { it.media }.filter { it.isLandscape == landscapeMoments }
-            else daySource.filter { it.isLandscape == landscapeMoments }
+        val source = importedClips.map { it.media }.filter { it.isLandscape == landscapeMoments }
         val combined = source.distinctBy { it.uri.toString() }
         val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
@@ -3251,8 +3235,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
 
-    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, exportResolution) {
-        if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
+    LaunchedEffect(clipSignature, momentDay, landscapeMoments, exportResolution) {
         val signatureKey = "clip_signature_${cacheSuffix}_${exportResolution}"
         if (clips.isEmpty()) {
             renderVersion += 1
@@ -3295,7 +3278,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
 
     val totalSelectedMs = clips.sumOf { it.keptDurationMs }
     val montageDurationMs = totalSelectedMs
-    val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
     val exportMoments: () -> Unit = {
         if (clips.isNotEmpty() && !isBuilding && !isExporting) {
@@ -3411,29 +3393,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     Modifier.fillMaxWidth().background(Color(0xFF080808))
                         .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 8.dp)
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().height(32.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
-                            Box(
-                                Modifier.padding(start = 5.dp).clip(RoundedCornerShape(5.dp))
-                                    .background(if (momentDay == period) NeonLime else CellSurface)
-                                    .clickable {
-                                        momentDay = period
-                                        if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*"))
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    period, color = if (momentDay == period) Color.Black else TextDim,
-                                    fontSize = 9.sp, fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
                     Row(
                         Modifier.fillMaxWidth().height(46.dp).padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -3577,29 +3536,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     }
 
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        Row(
-                            Modifier.fillMaxWidth().height(38.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf("CUSTOM", "YESTERDAY", "TODAY").forEach { period ->
-                                Box(
-                                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp))
-                                        .background(if (momentDay == period) NeonLime else CellSurface)
-                                        .clickable {
-                                            momentDay = period
-                                            if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*"))
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        period, color = if (momentDay == period) Color.Black else TextDim,
-                                        fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-
                         Text(
                             "CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 8.dp, bottom = 5.dp)
