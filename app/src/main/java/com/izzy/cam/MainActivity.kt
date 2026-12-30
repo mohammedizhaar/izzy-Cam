@@ -2059,11 +2059,11 @@ fun VwfndrVueCameraApp() {
                             if (totalX < -64.dp.toPx()) {
                                 navigated = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showMoments = true
+                                showGallery = true
                             } else if (totalX > 64.dp.toPx()) {
                                 navigated = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showGallery = true
+                                showMoments = true
                             }
                         }
                     } while (event.changes.any { it.pressed })
