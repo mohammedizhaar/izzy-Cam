@@ -988,22 +988,31 @@ fun VwfndrVueCameraApp() {
         )
     }
     var showSettingsPage by remember { mutableStateOf(false) }
-    LaunchedEffect(context, camera2DiscoveryEnabled, showSettingsPage) {
+    // Standard lens inventory is deferred until the user enters lens selection.
+    // Camera2 diagnostics remain restricted to Settings with discovery opted in.
+    var lensInventoryRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(context, lensInventoryRequested, camera2DiscoveryEnabled, showSettingsPage) {
+        val loadSettingsDiagnostics = showSettingsPage
         val result = withContext(Dispatchers.IO) {
-            val lenses = runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
-            val hardware = runCatching { probeCameraHardware(context) }.getOrElse { emptyList() }
-            val legacy = runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() }
-            val camera2 = if (camera2DiscoveryEnabled && showSettingsPage) {
+            val lenses = if (lensInventoryRequested) {
+                runCatching { probeAllPhysicalLenses(context) }
+                    .getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
+            } else null
+            val hardware = if (loadSettingsDiagnostics) {
+                runCatching { probeCameraHardware(context) }.getOrElse { emptyList() }
+            } else null
+            val legacy = if (loadSettingsDiagnostics) {
+                runCatching { probeLegacyCameraInventory() }.getOrElse { emptyList() }
+            } else null
+            val camera2 = if (camera2DiscoveryEnabled && loadSettingsDiagnostics) {
                 runCatching { Camera2LensDiscoverer.discover(context) }
                     .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
             } else null
             Triple(Triple(lenses, hardware, legacy), camera2, Unit)
         }
-        allLensOptions = result.first.first
-        allCameraHardware = result.first.second
-        legacyCameraInventory = result.first.third
-        // Preserve the last inventory after leaving Settings; clearing it removed
-        // every opted-in Camera2 lens from the viewfinder selector.
+        result.first.first?.let { allLensOptions = it }
+        result.first.second?.let { allCameraHardware = it }
+        result.first.third?.let { legacyCameraInventory = it }
         result.second?.let { camera2DiscoveryReport = it }
     }
     val lensPreferences = remember {
@@ -1326,8 +1335,10 @@ fun VwfndrVueCameraApp() {
             clearFilmLookFromPreview(camera2TextureView)
         }
     }
-    val camera2Controller = remember {
-        Camera2LensCaptureController(
+    // The Camera2 controller owns a HandlerThread. Create it only while a
+    // user-selected Camera2 lens is active, never during normal CameraX startup.
+    val camera2Controller = remember(usingCamera2DiscoveredLens) {
+        if (!usingCamera2DiscoveredLens) null else Camera2LensCaptureController(
             context,
             { message ->
                 if (message.contains("failed", true) || message.contains("unavailable", true) || message.contains("error", true)) {
@@ -1356,11 +1367,11 @@ fun VwfndrVueCameraApp() {
         )
     }
     LaunchedEffect(stabilizationMode, selectedCamera2LensId, useCamera2DiscoveredLens) {
-        if (usingCamera2DiscoveredLens) camera2Controller.setStabilizationMode(stabilizationMode)
+        if (usingCamera2DiscoveredLens) camera2Controller?.setStabilizationMode(stabilizationMode)
     }
     LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
         if (usingCamera2DiscoveredLens) {
-            camera2Controller.setManualControls(
+            camera2Controller?.setManualControls(
                 shutterNorm = speedNorm.takeIf { camera2CanSetShutter },
                 isoNorm = isoNorm.takeIf { camera2CanSetIso },
                 evNorm = evNorm.takeIf { camera2CanSetEv },
@@ -1371,14 +1382,14 @@ fun VwfndrVueCameraApp() {
         }
     }
     DisposableEffect(camera2Controller) {
-        onDispose { camera2Controller.release() }
+        onDispose { camera2Controller?.release() }
     }
     LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens) {
         val id = selectedCamera2LensId
         if (id == null || !useCamera2DiscoveredLens) {
-            camera2Controller.close()
+            camera2Controller?.close()
         } else if (camera2TextureView.isAvailable) {
-            camera2Controller.open(id, camera2TextureView)
+            camera2Controller?.open(id, camera2TextureView)
         }
     }
 
@@ -1391,8 +1402,8 @@ fun VwfndrVueCameraApp() {
                 else -> physicalOrientationDegrees
             }
             clipProgress = 0f
-            camera2Controller.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
-            camera2Controller.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
+            camera2Controller?.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+            camera2Controller?.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
             return
         }
         val capture = vc ?: return
@@ -1494,8 +1505,8 @@ fun VwfndrVueCameraApp() {
         if (usingCamera2DiscoveredLens) {
             if (isCapturingPhoto || isRecording) return
             isCapturingPhoto = true
-            camera2Controller.setPhotoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
-            camera2Controller.capture()
+            camera2Controller?.setPhotoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+            camera2Controller?.capture()
             return
         }
         val capture = imageCapture ?: return
@@ -1591,7 +1602,7 @@ fun VwfndrVueCameraApp() {
 
     fun stopClipRecording() {
         if (usingCamera2DiscoveredLens) {
-            camera2Controller.stopVideo()
+            camera2Controller?.stopVideo()
             return
         }
         activeRecording?.stop()
@@ -1601,7 +1612,7 @@ fun VwfndrVueCameraApp() {
     suspend fun captureTimelapseFrame(file: File): Boolean {
         val completed = CompletableDeferred<Boolean>()
         if (usingCamera2DiscoveredLens) {
-            camera2Controller.captureTimelapseFrame(file) { completed.complete(it) }
+            camera2Controller?.captureTimelapseFrame(file) { completed.complete(it) }
         } else {
             val capture = imageCapture ?: return false
             capture.takePicture(
@@ -2104,14 +2115,14 @@ fun VwfndrVueCameraApp() {
                             camera2TextureView.apply {
                                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                     override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                        if (useCamera2DiscoveredLens) selectedCamera2LensId?.let { camera2Controller.open(it, this@apply) }
+                                        if (useCamera2DiscoveredLens) selectedCamera2LensId?.let { camera2Controller?.open(it, this@apply) }
                                     }
                                     override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
                                     override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
                                     override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
                                 }
                                 if (useCamera2DiscoveredLens) selectedCamera2LensId?.let { id ->
-                                    if (isAvailable) camera2Controller.open(id, this)
+                                    if (isAvailable) camera2Controller?.open(id, this)
                                 }
                             }
                         },
@@ -2369,14 +2380,19 @@ fun VwfndrVueCameraApp() {
                         isDimmed = false,
                         rotateText = isLandscapeShooting,
                         onClick = {
-                            if (!isRecording && normalLensOptions.isNotEmpty()) {
+                            if (!isRecording) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeDialTarget = DialTarget.LENS
-                                val current = normalLensOptions.indexOf(currentLens).coerceAtLeast(0)
-                                val next = (current + 1) % normalLensOptions.size
-                                lensIdx = lensOptions.indexOf(normalLensOptions[next]).coerceAtLeast(0)
-                                selectedCamera2LensId = null
-                                useCamera2DiscoveredLens = false
+                                if (!lensInventoryRequested) {
+                                    lensInventoryRequested = true
+                                    Toast.makeText(context, "Loading available lenses…", Toast.LENGTH_SHORT).show()
+                                } else if (normalLensOptions.isNotEmpty()) {
+                                    val current = normalLensOptions.indexOf(currentLens).coerceAtLeast(0)
+                                    val next = (current + 1) % normalLensOptions.size
+                                    lensIdx = lensOptions.indexOf(normalLensOptions[next]).coerceAtLeast(0)
+                                    selectedCamera2LensId = null
+                                    useCamera2DiscoveredLens = false
+                                }
                             }
                         }
                     )
