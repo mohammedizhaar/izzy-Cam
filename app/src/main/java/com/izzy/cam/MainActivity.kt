@@ -975,6 +975,7 @@ fun VwfndrVueCameraApp() {
                 .getBoolean("camera2_lens_discovery_enabled", false)
         )
     }
+    var showSettingsPage by remember { mutableStateOf(false) }
     LaunchedEffect(context, camera2DiscoveryEnabled, showSettingsPage) {
         val result = withContext(Dispatchers.IO) {
             val lenses = runCatching { probeAllPhysicalLenses(context) }.getOrElse { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
@@ -1099,7 +1100,6 @@ fun VwfndrVueCameraApp() {
     var showVueEditor by remember { mutableStateOf(false) }
     var showGallery by remember { mutableStateOf(false) }
     var showMoments by remember { mutableStateOf(false) }
-    var showSettingsPage by remember { mutableStateOf(false) }
     var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
     var useCamera2DiscoveredLens by remember { mutableStateOf(false) }
     var discoveredLensTestStatus by remember { mutableStateOf("TEST") }
