@@ -3665,7 +3665,20 @@ private fun GalleryVideoPlayBadge(modifier: Modifier = Modifier) {
 
 @Composable
 private fun GalleryVideoPlayer(context: Context, item: GalleryMedia) {
-    val player = remember(item.uri) { VideoView(context) }
+    val player = remember(item.uri) {
+        object : VideoView(context) {
+            // VideoView otherwise measures itself to the source video's aspect
+            // ratio, leaving a small strip inside the full-size Compose preview.
+            // Match the container bounds; MediaPlayer cropping below fills them
+            // like the camera's PreviewView.
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                setMeasuredDimension(
+                    android.view.View.MeasureSpec.getSize(widthMeasureSpec),
+                    android.view.View.MeasureSpec.getSize(heightMeasureSpec)
+                )
+            }
+        }
+    }
     DisposableEffect(player) {
         player.setVideoURI(item.uri)
         player.setOnPreparedListener { mediaPlayer ->
