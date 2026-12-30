@@ -2224,32 +2224,22 @@ fun VwfndrVueCameraApp() {
                     }
                 }
                 if (!isRecording && !isTimelapseRecording) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 14.dp, end = 14.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.78f))
-                            .border(1.dp, NeonLime.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                            .align(Alignment.TopStart)
+                            .padding(start = 12.dp, top = 12.dp)
+                            .size(42.dp)
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showMoments = true
-                            }
-                            .padding(horizontal = 15.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(R.drawable.ic_moments_brand),
                             contentDescription = "Moments",
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            "MOMENTS",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            modifier = Modifier.size(30.dp),
+                            contentScale = ContentScale.Fit
                         )
                     }
                 }
@@ -3089,21 +3079,31 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () -> Unit) {
-    // Keep the two Moments layouts independent and restore the camera orientation on exit.
-    var landscapeMoments by rememberSaveable { mutableStateOf(false) }
-    // Do not force a redundant portrait configuration when Moments first opens:
-    // the activity is already portrait by default. Only request landscape on demand.
-    LaunchedEffect(landscapeMoments) {
-        if (landscapeMoments) {
-            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 0) }
+            delay(4_000L)
         }
+    }
+    val loadedYesterdayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context, 1) }
+            delay(4_000L)
+        }
+    }
+    val todayClips = loadedTodayClips ?: emptyList()
+    val yesterdayClips = loadedYesterdayClips ?: emptyList()
+    // Moments is portrait-only. Keep the camera activity in portrait while it is open.
+    var landscapeMoments by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
     DisposableEffect(Unit) {
         onDispose {
             (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
-    val momentDay = "CUSTOM"
+    var momentDay by remember { mutableStateOf("TODAY") }
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
     val clips = remember { mutableStateListOf<MomentClip>() }
     val importedClips = remember { mutableStateListOf<MomentClip>() }
@@ -3191,9 +3191,11 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
             .putStringSet("removed_clip_uris", removedClipUris.toSet())
             .apply()
     }
-    LaunchedEffect(importedClips.size, removedClipUris.size, landscapeMoments) {
+    LaunchedEffect(todayClips, yesterdayClips, importedClips.size, removedClipUris.size, momentDay, landscapeMoments) {
         val previous = clips.associateBy { it.media.uri.toString() }
-        val source = importedClips.map { it.media }.filter { it.isLandscape == landscapeMoments }
+        val daySource = if (momentDay == "YESTERDAY") yesterdayClips else todayClips
+        val source = if (momentDay == "CUSTOM") importedClips.map { it.media }.filter { it.isLandscape == landscapeMoments }
+            else daySource.filter { it.isLandscape == landscapeMoments }
         val combined = source.distinctBy { it.uri.toString() }
         val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
@@ -3235,7 +3237,8 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     }
 
-    LaunchedEffect(clipSignature, momentDay, landscapeMoments, exportResolution) {
+    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, exportResolution) {
+        if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
         val signatureKey = "clip_signature_${cacheSuffix}_${exportResolution}"
         if (clips.isEmpty()) {
             renderVersion += 1
@@ -3278,6 +3281,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
 
     val totalSelectedMs = clips.sumOf { it.keptDurationMs }
     val montageDurationMs = totalSelectedMs
+    val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
     val exportMoments: () -> Unit = {
         if (clips.isNotEmpty() && !isBuilding && !isExporting) {
@@ -3355,27 +3359,21 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     previewContent()
 
-                    Image(
-                        painter = painterResource(R.drawable.ic_moments_brand),
-                        contentDescription = "Moments",
-                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(30.dp),
-                        contentScale = ContentScale.Fit
-                    )
+                    Box(
+                        Modifier.align(Alignment.TopStart).padding(12.dp).size(76.dp)
+                            .clip(RoundedCornerShape(8.dp)).background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painterResource(R.drawable.ic_moments_brand), "Moments",
+                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit
+                        )
+                    }
 
                     Row(
                         Modifier.align(Alignment.TopEnd).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Box(
-                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-                                .clickable { landscapeMoments = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painterResource(R.drawable.ic_orientation_switch), "Switch to landscape",
-                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit
-                            )
-                        }
                         Box(
                             Modifier.size(44.dp).clip(CircleShape).background(Color.White)
                                 .clickable { onClose() },
@@ -3393,6 +3391,29 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     Modifier.fillMaxWidth().background(Color(0xFF080808))
                         .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 8.dp)
                 ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(32.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
+                            Box(
+                                Modifier.padding(start = 5.dp).clip(RoundedCornerShape(5.dp))
+                                    .background(if (momentDay == period) NeonLime else CellSurface)
+                                    .clickable {
+                                        momentDay = period
+                                        if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*"))
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    period, color = if (momentDay == period) Color.Black else TextDim,
+                                    fontSize = 9.sp, fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         Modifier.fillMaxWidth().height(46.dp).padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -3473,26 +3494,10 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                     previewContent()
 
-                    Image(
-                        painter = painterResource(R.drawable.ic_moments_brand),
-                        contentDescription = "Moments",
-                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(30.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                    Row(
-                        Modifier.align(Alignment.TopEnd).padding(11.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        Modifier.align(Alignment.TopStart).padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
-                                .clickable { landscapeMoments = false },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painterResource(R.drawable.ic_orientation_switch), "Switch to portrait",
-                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit
-                            )
-                        }
                         Box(
                             Modifier.size(42.dp).clip(CircleShape).background(Color.White)
                                 .clickable { onClose() },
@@ -3503,6 +3508,27 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit
                             )
                         }
+                        Box(
+                            Modifier.size(42.dp).clip(CircleShape).background(Color.White)
+                                .clickable { landscapeMoments = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painterResource(R.drawable.ic_orientation_switch), "Switch to portrait",
+                                Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit
+                            )
+                        }
+                    }
+
+                    Box(
+                        Modifier.align(Alignment.BottomStart).padding(11.dp).size(76.dp)
+                            .clip(RoundedCornerShape(8.dp)).background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painterResource(R.drawable.ic_moments_brand), "Moments",
+                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit
+                        )
                     }
                 }
 
@@ -3536,6 +3562,29 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     }
 
                     Column(Modifier.weight(1f).fillMaxHeight()) {
+                        Row(
+                            Modifier.fillMaxWidth().height(38.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("CUSTOM", "YESTERDAY", "TODAY").forEach { period ->
+                                Box(
+                                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp))
+                                        .background(if (momentDay == period) NeonLime else CellSurface)
+                                        .clickable {
+                                            momentDay = period
+                                            if (period == "CUSTOM") importVideoLauncher.launch(arrayOf("video/*"))
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        period, color = if (momentDay == period) Color.Black else TextDim,
+                                        fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
                             "CLIPS", color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 8.dp, bottom = 5.dp)
