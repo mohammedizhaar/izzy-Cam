@@ -2710,16 +2710,24 @@ private fun queryTodaysIzzyVideos(context: Context, daysAgo: Int = 0): List<Gall
             val duration = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (c.moveToNext()) {
                 val uri = Uri.withAppendedPath(collection, c.getLong(id).toString())
-                val retriever = MediaMetadataRetriever()
-                val landscape = try {
-                    retriever.setDataSource(context, uri)
-                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-                    if (rotation == 90 || rotation == 270) h > w else w > h
-                } catch (_: Exception) { false } finally { runCatching { retriever.release() } }
+                // Dedicated Portrait/Landscape folders are authoritative. Only legacy
+                // VLOG files need orientation inferred from their encoded video track.
+                val isLandscape = when (folder) {
+                    "DCIM/Izzy Cam/Portrait/" -> false
+                    "DCIM/Izzy Cam/Landscape/" -> true
+                    else -> {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, uri)
+                            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                            if (rotation == 90 || rotation == 270) h > w else w > h
+                        } catch (_: Exception) { false } finally { runCatching { retriever.release() } }
+                    }
+                }
                 result.add(GalleryMedia(uri, c.getString(mime) ?: "video/mp4", c.getString(name) ?: "Clip",
-                    c.getLong(date), c.getLong(duration).coerceAtLeast(0L), landscape))
+                    c.getLong(date), c.getLong(duration).coerceAtLeast(0L), isLandscape))
             }
         }
     }
@@ -3006,7 +3014,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var draggingClipUri by remember { mutableStateOf<String?>(null) }
     var dragRemainderPx by remember { mutableFloatStateOf(0f) }
     fun persistMomentClipOrder() {
-        momentsPreferences.edit().putString("clip_order", clips.joinToString("\n") { it.media.uri.toString() }).apply()
+        momentsPreferences.edit().putString("clip_order_${cacheSuffix}", clips.joinToString("\n") { it.media.uri.toString() }).apply()
     }
     fun moveMomentClip(from: Int, to: Int) {
         if (from !in clips.indices || to !in clips.indices || from == to) return
@@ -3055,13 +3063,13 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     LaunchedEffect(todayClips, yesterdayClips, importedClips.size, removedClipUris.size, momentDay, landscapeMoments) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val daySource = if (momentDay == "YESTERDAY") yesterdayClips else todayClips
-        val source = if (momentDay == "CUSTOM") importedClips.map { it.media }
+        val source = if (momentDay == "CUSTOM") importedClips.map { it.media }.filter { it.isLandscape == landscapeMoments }
             else daySource.filter { it.isLandscape == landscapeMoments }
         val combined = source.distinctBy { it.uri.toString() }
         val refreshed = combined.filterNot { it.uri.toString() in removedClipUris }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
-        val savedOrder = momentsPreferences.getString("clip_order", "").orEmpty().lines().filter { it.isNotBlank() }
+        val savedOrder = momentsPreferences.getString("clip_order_${cacheSuffix}", "").orEmpty().lines().filter { it.isNotBlank() }
         val orderIndex = savedOrder.withIndex().associate { it.value to it.index }
         val ordered = refreshed.sortedWith(compareBy<MomentClip> { orderIndex[it.media.uri.toString()] ?: Int.MAX_VALUE }
             .thenBy { it.media.dateAdded })
@@ -3319,7 +3327,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         }
                     }
                 }
-                navBar()
+                // Keep Moments immersive in landscape too; no camera-mode bottom navigation.
             }
         }
         if (isEditingTrim) selectedClip?.let { clip ->
