@@ -3189,18 +3189,18 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     isBuilding -> Text("Preparing Moments…", color = TextBright, fontSize = 15.sp)
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
-                Text("MOMENTS", Modifier.align(Alignment.TopStart).padding(16.dp)
+                Text("MOMENTS", Modifier.align(Alignment.TopStart).graphicsLayer { rotationZ = if (landscapeMoments) 90f else 0f }.padding(16.dp)
                     .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                     color = NeonLime, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                         .clickable { landscapeMoments = !landscapeMoments }, contentAlignment = Alignment.Center) {
-                        Text("↻", color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                        Text("↻", Modifier.graphicsLayer { rotationZ = if (landscapeMoments) 90f else 0f }, color = NeonLime, fontSize = 25.sp, fontWeight = FontWeight.Light)
                     }
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f))
                         .clickable { onClose() }, contentAlignment = Alignment.Center) {
-                        Text("◎", color = NeonLime, fontSize = 26.sp)
+                        Text("◎", Modifier.graphicsLayer { rotationZ = if (landscapeMoments) 90f else 0f }, color = NeonLime, fontSize = 26.sp)
                     }
                 }
             }
@@ -3236,7 +3236,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Column(Modifier.fillMaxWidth().background(Color(0xFF080808)).padding(top = 7.dp, bottom = 7.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("▶  Moments", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("▶  Moments", Modifier.graphicsLayer { rotationZ = if (landscapeMoments) 90f else 0f }, color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
                             Text(period, color = if (momentDay == period) Color.Black else TextDim, fontSize = 8.sp,
@@ -3301,7 +3301,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     Box(Modifier.weight(1f).fillMaxHeight()) { previewContent() }
                     Column(Modifier.width(190.dp).fillMaxHeight().background(Color(0xFF080808)).padding(9.dp)) {
-                        Text("▶  Moments", color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        Text("▶  Moments", Modifier.graphicsLayer { rotationZ = 90f }.padding(vertical = 6.dp), color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(vertical = 6.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             listOf("TODAY", "YESTERDAY", "CUSTOM").forEach { period ->
