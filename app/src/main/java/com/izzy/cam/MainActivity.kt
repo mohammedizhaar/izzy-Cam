@@ -1006,6 +1006,11 @@ fun VwfndrVueCameraApp() {
     var disabledCamera2Ids by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", setOf("5"))?.toSet() ?: setOf("5"))
     }
+    // Newly discovered lenses must stay out of the normal selector until the user
+    // explicitly enables them. Keep this separate from diagnostic visibility.
+    var enabledCamera2Ids by remember {
+        mutableStateOf(lensPreferences.getStringSet("enabled_camera2_lens_ids", emptySet())?.toSet() ?: emptySet())
+    }
     val discoveredCamera2Entries = camera2DiscoveryReport.entries.filter { camera2DiscoveryEnabled &&
         it.metadataAvailable && it.parentLogicalId == null && it.facing == CameraCharacteristics.LENS_FACING_BACK &&
             it.cameraId !in disabledCamera2Ids && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
@@ -1015,7 +1020,7 @@ fun VwfndrVueCameraApp() {
             it.facing == CameraCharacteristics.LENS_FACING_BACK && !isAdvancedCamera2Entry(it) &&
             allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
-    val selectableCamera2Entries = camera2LensControlEntries.filter { it.cameraId !in disabledCamera2Ids }
+    val selectableCamera2Entries = camera2LensControlEntries.filter { it.cameraId in enabledCamera2Ids }
     val advancedCamera2Entries = camera2DiscoveryReport.entries.filter {
         camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
             it.facing == CameraCharacteristics.LENS_FACING_BACK && isAdvancedCamera2Entry(it)
@@ -2592,10 +2597,10 @@ fun VwfndrVueCameraApp() {
                 },
                 disabledCamera2Ids = disabledCamera2Ids,
                 onToggleCamera2Id = { id ->
-                    val next = if (id in disabledCamera2Ids) disabledCamera2Ids - id else disabledCamera2Ids + id
-                    disabledCamera2Ids = next
-                    lensPreferences.edit().putStringSet("disabled_camera2_ids", next).apply()
-                    if (selectedCamera2LensId == id && id in next) {
+                    val next = if (id in enabledCamera2Ids) enabledCamera2Ids - id else enabledCamera2Ids + id
+                    enabledCamera2Ids = next
+                    lensPreferences.edit().putStringSet("enabled_camera2_lens_ids", next).apply()
+                    if (selectedCamera2LensId == id && id !in next) {
                         selectedCamera2LensId = null
                         useCamera2DiscoveredLens = false
                     }
@@ -4068,7 +4073,7 @@ fun CameraSettingsPage(
                     Text("ADDITIONAL CAMERA2 LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("Enable a discovered lens to add it to the viewfinder lens slider. Macro and depth remain in Advanced discovery only.", color = TextDim, fontSize = 10.sp)
                     camera2LensControlEntries.forEach { entry ->
-                        val enabled = entry.cameraId !in disabledCamera2Ids
+                        val enabled = entry.cameraId in camera2EnabledLensIds
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
                                 .clickable { onToggleCamera2Id(entry.cameraId) }.padding(13.dp),
