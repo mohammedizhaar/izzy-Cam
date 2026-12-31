@@ -3338,12 +3338,14 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     selectedClip != null -> GalleryVideoPlayer(
                         context,
                         selectedClip.media,
-                        fitContent = landscapeMoments,
+                        // Moments preview is edge-to-edge: crop to fill the available
+                        // preview viewport in both orientations rather than letterbox.
+                        fitContent = false,
                         trimStartMs = if (isEditingTrim) editingTrimStartMs.toLong() else 0L,
                         trimEndMs = if (isEditingTrim) editingTrimEndMs.toLong() else selectedClip.media.durationMs
                     )
                     previewFile != null && previewFile!!.exists() -> GalleryVideoPlayer(
-                        context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Moments", 0L), fitContent = landscapeMoments
+                        context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Moments", 0L), fitContent = false
                     )
                     clips.isEmpty() -> Text("NO CLIPS YET", color = TextDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     isBuilding -> Text("PREPARING MOMENTS…", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -3421,6 +3423,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 painterResource(R.drawable.ic_izzycam_mark), "Open camera",
                                 Modifier.fillMaxSize().padding(5.dp),
                                 contentScale = ContentScale.Fit,
+                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
                             )
                         }
                     }
@@ -3531,7 +3534,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                             }
                             Box(
-                                Modifier.width(61.dp).height(108.dp)
+                                Modifier.width(61.dp).aspectRatio(9f / 16f)
                                     .border(
                                         if (selectedClipIndex == index) 2.dp else 1.dp,
                                         if (selectedClipIndex == index) NeonLime else GridLine
