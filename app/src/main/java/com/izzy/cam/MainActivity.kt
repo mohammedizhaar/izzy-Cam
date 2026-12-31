@@ -1376,9 +1376,8 @@ fun VwfndrVueCameraApp() {
     LaunchedEffect(activeFilter, activeFilmAdjustments, previewView, camera2TextureView, isRecording) {
         applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
         applyFilmLookToPreview(camera2TextureView, activeFilter, activeFilmAdjustments)
-        if (isRecording) {
-            if (usingCamera2DiscoveredLens) camera2Controller?.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
-            else updateRecordingGradeTimeline(activeFilter, activeFilmAdjustments)
+        if (isRecording && !usingCamera2DiscoveredLens) {
+            updateRecordingGradeTimeline(activeFilter, activeFilmAdjustments)
         }
     }
     DisposableEffect(previewView, camera2TextureView) {
@@ -1420,6 +1419,11 @@ fun VwfndrVueCameraApp() {
     }
     LaunchedEffect(stabilizationMode, selectedCamera2LensId, useCamera2DiscoveredLens) {
         if (usingCamera2DiscoveredLens) camera2Controller?.setStabilizationMode(stabilizationMode)
+    }
+    LaunchedEffect(activeFilter, activeFilmAdjustments, saveOriginalToo, isRecording) {
+        if (isRecording && usingCamera2DiscoveredLens) {
+            camera2Controller?.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+        }
     }
     LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
         if (usingCamera2DiscoveredLens) {
