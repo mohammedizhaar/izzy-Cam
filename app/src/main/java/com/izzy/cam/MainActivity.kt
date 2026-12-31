@@ -3905,7 +3905,13 @@ private fun GalleryVideoPlayer(context: Context, item: GalleryMedia, fitContent:
         }
         onDispose { player.stopPlayback() }
     }
-    AndroidView(factory = { player }, modifier = Modifier.fillMaxSize())
+    // Keep landscape Moments video at 16:9 inside the portrait page.
+    val previewModifier = if (fitContent) {
+        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    } else {
+        Modifier.fillMaxSize()
+    }
+    AndroidView(factory = { player }, modifier = previewModifier)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
