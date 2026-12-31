@@ -99,6 +99,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1453,6 +1454,12 @@ fun VwfndrVueCameraApp() {
         }
 
         clipProgress = 0f
+        // Freeze the selected look at the moment recording begins. The user may
+        // change UI state while the asynchronous recording finalizes; the clip
+        // must always be exported with the look that was active at capture time.
+        val recordingFilter = activeFilter
+        val recordingAdjustments = activeFilmAdjustments
+        val recordingSaveOriginalToo = saveOriginalToo
         val activeCamera = camera
         val aeLockAvailable = activeCamera?.let {
             Camera2CameraInfo.from(it.cameraInfo).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
@@ -1480,7 +1487,7 @@ fun VwfndrVueCameraApp() {
                             val savedUri = event.outputResults.outputUri
                             if (savedUri != Uri.EMPTY) {
                                 processRecordedVideoUri(
-                                    context, savedUri, activeFilter, activeFilmAdjustments, saveOriginalToo
+                                    context, savedUri, recordingFilter, recordingAdjustments, recordingSaveOriginalToo
                                 ) { graded, message ->
                                     if (!graded) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                     if (savedUri.scheme == "file") {
@@ -2178,7 +2185,7 @@ fun VwfndrVueCameraApp() {
                     (useCamera2DiscoveredLens || cameraXDiscoveryFailure || selectedCamera2LensId !in cameraXConfirmedLensIds)
                 ) {
                     Row(
-                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                        Modifier.align(Alignment.TopCenter).padding(top = 58.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.Black.copy(alpha = 0.78f))
                             .border(1.dp, NeonLime.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
@@ -3423,7 +3430,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 painterResource(R.drawable.ic_izzycam_mark), "Open camera",
                                 Modifier.fillMaxSize().padding(5.dp),
                                 contentScale = ContentScale.Fit,
-                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                                colorFilter = ColorFilter.tint(NeonLime),
                             )
                         }
                     }
