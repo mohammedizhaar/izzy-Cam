@@ -3274,10 +3274,9 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
         val signatureKey = "clip_signature_${cacheSuffix}_${exportResolution}"
         if (clips.isEmpty()) {
-            renderVersion += 1
-            previewFile = null
-            cachedPreview.delete()
-            momentsPreferences.edit().remove(signatureKey).apply()
+            // MediaStore can briefly return no rows while Today/Yesterday clips are
+            // still being indexed. Preserve the last completed montage on disk.
+            // A later non-empty scan validates the signature and rebuilds if needed.
             isBuilding = false
             buildError = null
         } else if (momentsPreferences.getString(signatureKey, null) != clipSignature || !cachedPreview.exists() || cachedPreview.length() == 0L) {
