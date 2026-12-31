@@ -3893,12 +3893,12 @@ private fun GalleryVideoPlayer(context: Context, item: GalleryMedia, fitContent:
         player.setVideoURI(item.uri)
         player.setOnPreparedListener { mediaPlayer ->
             mediaPlayer.isLooping = true
-            // Landscape clips fit inside the portrait phone UI, leaving black bars above and below.
+            // Preserve the encoded aspect ratio for both portrait and landscape clips.
+            // Landscape Moments uses a 16:9 container in the portrait UI; portrait
+            // Moments uses the full 9:16 container. FIT avoids device-specific
+            // cropping/stretch behaviour in VideoView's surface.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-                mediaPlayer.setVideoScalingMode(
-                    if (fitContent) android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT
-                    else android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                )
+                mediaPlayer.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             }
             player.start()
         }
