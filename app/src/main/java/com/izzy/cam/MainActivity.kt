@@ -3433,13 +3433,13 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                             listOf(false, true).forEach { useLandscape ->
                                 Box(
                                     Modifier.size(32.dp).clip(RoundedCornerShape(5.dp))
-                                        .background(if (landscapeMoments == useLandscape) NeonLime else CellSurface)
+                                        .background(if (landscapeMoments == useLandscape) CellSelected else CellSurface)
                                         .clickable { if (landscapeMoments != useLandscape) { landscapeMoments = useLandscape; selectedClipIndex = -1 } },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         if (useLandscape) "▭" else "▯",
-                                        color = if (landscapeMoments == useLandscape) Color.Black else NeonLime,
+                                        color = NeonLime,
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -3477,7 +3477,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                     .background(CellSurface).clickable { onMomentTool(tool) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(momentToolGlyphs[index], color = TextBright, fontSize = 21.sp)
+                                Text(momentToolGlyphs[index], color = NeonLime, fontSize = 21.sp)
                             }
                         }
                         Box(
