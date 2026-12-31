@@ -1260,6 +1260,32 @@ fun VwfndrVueCameraApp() {
     }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var recordingGradeStartedAtMs by remember { mutableLongStateOf(0L) }
+    val recordingGradeTimeline = remember { mutableListOf<VideoGradeSegment>() }
+    fun beginRecordingGradeTimeline() {
+        recordingGradeStartedAtMs = SystemClock.elapsedRealtime()
+        recordingGradeTimeline.clear()
+        recordingGradeTimeline.add(VideoGradeSegment(0L, Long.MAX_VALUE, activeFilter, activeFilmAdjustments))
+    }
+    fun updateRecordingGradeTimeline(filter: FilmFilter, settings: FilmLookAdjustments) {
+        if (!isRecording || recordingGradeStartedAtMs == 0L) return
+        val elapsed = (SystemClock.elapsedRealtime() - recordingGradeStartedAtMs).coerceAtLeast(0L)
+        val last = recordingGradeTimeline.lastOrNull() ?: return
+        if (last.filter == filter && last.settings == settings) return
+        recordingGradeTimeline[recordingGradeTimeline.lastIndex] = last.copy(endMs = elapsed.coerceAtLeast(last.startMs + 1L))
+        recordingGradeTimeline.add(VideoGradeSegment(elapsed, Long.MAX_VALUE, filter, settings))
+    }
+    fun finishRecordingGradeTimeline(): List<VideoGradeSegment> {
+        if (recordingGradeStartedAtMs == 0L) return emptyList()
+        val elapsed = (SystemClock.elapsedRealtime() - recordingGradeStartedAtMs).coerceAtLeast(1L)
+        val result = recordingGradeTimeline.toList().mapIndexed { index, segment ->
+            if (index == recordingGradeTimeline.lastIndex) segment.copy(endMs = elapsed.coerceAtLeast(segment.startMs + 1L))
+            else segment.copy(endMs = segment.endMs.coerceAtMost(elapsed).coerceAtLeast(segment.startMs + 1L))
+        }.filter { it.endMs > it.startMs }
+        recordingGradeStartedAtMs = 0L
+        recordingGradeTimeline.clear()
+        return result
+    }
     var normalRecordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var isStartingVideo by remember { mutableStateOf(false) }
     var resumeAfterLensSwitch by remember { mutableStateOf(false) }
@@ -1345,11 +1371,15 @@ fun VwfndrVueCameraApp() {
     }
     val camera2TextureView = remember { TextureView(context) }
 
-    // Color grading is applied only to the displayed preview views. It does
-    // not alter CameraX/Camera2 requests, capture output, or recording sessions.
-    LaunchedEffect(activeFilter, activeFilmAdjustments, previewView, camera2TextureView) {
+    // Preview grading stays live; while recording, mirror every look change into
+    // the export timeline (Camera2 records its own timeline on its handler thread).
+    LaunchedEffect(activeFilter, activeFilmAdjustments, previewView, camera2TextureView, isRecording) {
         applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
         applyFilmLookToPreview(camera2TextureView, activeFilter, activeFilmAdjustments)
+        if (isRecording) {
+            if (usingCamera2DiscoveredLens) camera2Controller?.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+            else updateRecordingGradeTimeline(activeFilter, activeFilmAdjustments)
+        }
     }
     DisposableEffect(previewView, camera2TextureView) {
         onDispose {
@@ -1454,11 +1484,6 @@ fun VwfndrVueCameraApp() {
         }
 
         clipProgress = 0f
-        // Freeze the selected look at the moment recording begins. The user may
-        // change UI state while the asynchronous recording finalizes; the clip
-        // must always be exported with the look that was active at capture time.
-        val recordingFilter = activeFilter
-        val recordingAdjustments = activeFilmAdjustments
         val recordingSaveOriginalToo = saveOriginalToo
         val activeCamera = camera
         val aeLockAvailable = activeCamera?.let {
@@ -1467,11 +1492,13 @@ fun VwfndrVueCameraApp() {
         val manualExposureSelected = speedNorm != null || isoNorm != null
         val beginRecording: () -> Unit = {
             isStartingVideo = false
+            beginRecordingGradeTimeline()
             isRecording = true
             activeRecording = pendingRecording
                 .withAudioEnabled()
                 .start(ContextCompat.getMainExecutor(context)) { event ->
                     if (event is VideoRecordEvent.Finalize) {
+                        val completedGradeTimeline = finishRecordingGradeTimeline()
                         isRecording = false
                         clipProgress = 0f
                         if (aeLockAvailable && !manualExposureSelected && activeCamera != null) {
@@ -1487,7 +1514,7 @@ fun VwfndrVueCameraApp() {
                             val savedUri = event.outputResults.outputUri
                             if (savedUri != Uri.EMPTY) {
                                 processRecordedVideoUri(
-                                    context, savedUri, recordingFilter, recordingAdjustments, recordingSaveOriginalToo
+                                    context, savedUri, completedGradeTimeline, recordingSaveOriginalToo
                                 ) { graded, message ->
                                     if (!graded) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                     if (savedUri.scheme == "file") {
