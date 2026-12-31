@@ -3400,7 +3400,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                             "Moments",
                             Modifier.size(30.dp),
                             contentScale = ContentScale.Fit,
-                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(NeonLime)
                         )
                     }
 
@@ -3417,7 +3416,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 painterResource(R.drawable.ic_izzycam_mark), "Open camera",
                                 Modifier.fillMaxSize().padding(5.dp),
                                 contentScale = ContentScale.Fit,
-                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(NeonLime)
                             )
                         }
                     }
@@ -3852,7 +3850,6 @@ private fun CameraReturnIcon(onClick: () -> Unit) {
             contentDescription = "Open camera",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(NeonLime)
         )
     }
 }
