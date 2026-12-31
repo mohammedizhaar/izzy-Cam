@@ -63,11 +63,24 @@ internal class Camera2LensCaptureController(
     @Volatile private var videoFilter: FilmFilter = FilmFilter.NATURAL
     @Volatile private var videoAdjustments: FilmLookAdjustments = FilmLookAdjustments()
     @Volatile private var saveOriginalVideo: Boolean = false
+    private var videoGradeStartedAtMs: Long = 0L
+    private val videoGradeTimeline = mutableListOf<VideoGradeSegment>()
 
     fun setVideoGrade(filter: FilmFilter, adjustments: FilmLookAdjustments, saveOriginal: Boolean) {
+        val changed = filter != videoFilter || adjustments != videoAdjustments
         videoFilter = filter
         videoAdjustments = adjustments
         saveOriginalVideo = saveOriginal
+        if (changed) handler.post {
+            if (activeVideo && videoGradeStartedAtMs > 0L) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - videoGradeStartedAtMs).coerceAtLeast(0L)
+                val last = videoGradeTimeline.lastOrNull()
+                if (last != null && (last.filter != filter || last.settings != adjustments)) {
+                    videoGradeTimeline[videoGradeTimeline.lastIndex] = last.copy(endMs = elapsed.coerceAtLeast(last.startMs + 1L))
+                    videoGradeTimeline.add(VideoGradeSegment(elapsed, Long.MAX_VALUE, filter, adjustments))
+                }
+            }
+        }
     }
 
     fun setPhotoGrade(filter: FilmFilter, adjustments: FilmLookAdjustments, saveOriginal: Boolean) {
@@ -518,6 +531,9 @@ internal class Camera2LensCaptureController(
                             recordingFile = temp
                             activeVlogMode = vlogMode
                             activeVideo = true
+                            videoGradeStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                            videoGradeTimeline.clear()
+                            videoGradeTimeline.add(VideoGradeSegment(0L, Long.MAX_VALUE, videoFilter, videoAdjustments))
                             onRecordingState(true)
                             onStatus("RECORDING • CAMERA2 ID $id • ${size.width}×${size.height} • ${selectedAspect} • ${chosenFps}FPS • rotation ${orientationHint}°")
                         } catch (error: Exception) {
@@ -563,13 +579,20 @@ internal class Camera2LensCaptureController(
                 runCatching { currentRecorder?.reset(); currentRecorder?.release() }
             }
             if (file != null && file.exists() && file.length() > 0L) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - videoGradeStartedAtMs).coerceAtLeast(1L)
+                val gradeTimeline = videoGradeTimeline.toList().mapIndexed { index, segment ->
+                    if (index == videoGradeTimeline.lastIndex) segment.copy(endMs = elapsed.coerceAtLeast(segment.startMs + 1L))
+                    else segment.copy(endMs = segment.endMs.coerceAtMost(elapsed).coerceAtLeast(segment.startMs + 1L))
+                }.filter { it.endMs > it.startMs }
+                videoGradeTimeline.clear()
+                videoGradeStartedAtMs = 0L
                 val outputVlogMode = activeVlogMode
                 val outputLandscape = activeVideoLandscape
                 val outputCameraId = selectedId ?: "camera"
                 val originalCopy = if (saveOriginalVideo) {
                     File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) }
                 } else null
-                processRecordedVideoFile(context, file, videoFilter, videoAdjustments) { graded, gradeMessage ->
+                processRecordedVideoFile(context, file, gradeTimeline) { graded, gradeMessage ->
                     val saved = saveVideo(file, outputCameraId, outputVlogMode, outputLandscape)
                     val originalSaved = originalCopy?.let { saveVideo(it, outputCameraId, outputVlogMode, outputLandscape) } ?: true
                     file.delete()
