@@ -2251,7 +2251,8 @@ fun VwfndrVueCameraApp() {
                             painter = painterResource(R.drawable.ic_moments_brand),
                             contentDescription = "Moments",
                             modifier = Modifier.size(30.dp),
-                            contentScale = ContentScale.Fit
+                            contentScale = ContentScale.Fit,
+                            colorFilter = accentLogoColorFilter(NeonLime)
                         )
                     }
                 }
