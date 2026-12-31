@@ -188,37 +188,3 @@ internal fun processRecordedVideoFile(
     }).build()
     transformer.start(composition, temp.absolutePath)
 }
-
-
-@OptIn(UnstableApi::class)
-internal fun createMomentTransitionEffects(
-    transition: MomentTransition,
-    clipDurationUs: Long
-): List<Effect> {
-    if (transition == MomentTransition.CUT || clipDurationUs <= 0L) return emptyList()
-    val edgeDurationUs = 420_000L.coerceAtMost(clipDurationUs / 2L).coerceAtLeast(1L)
-    val effect = object : RgbMatrix {
-        override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
-            val fadeIn = (presentationTimeUs.toFloat() / edgeDurationUs).coerceIn(0f, 1f)
-            val fadeOut = ((clipDurationUs - presentationTimeUs).toFloat() / edgeDurationUs).coerceIn(0f, 1f)
-            val edge = minOf(fadeIn, fadeOut)
-            val matrix = FloatArray(16)
-            when (transition) {
-                MomentTransition.CUT -> {
-                    matrix[0] = 1f; matrix[5] = 1f; matrix[10] = 1f
-                }
-                MomentTransition.FADE -> {
-                    matrix[0] = edge; matrix[5] = edge; matrix[10] = edge
-                }
-                MomentTransition.FLASH -> {
-                    matrix[0] = 1f; matrix[5] = 1f; matrix[10] = 1f
-                    val lift = (1f - edge) * 0.52f
-                    matrix[12] = lift; matrix[13] = lift; matrix[14] = lift
-                }
-            }
-            matrix[15] = 1f
-            return matrix
-        }
-    }
-    return listOf(effect)
-}
