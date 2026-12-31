@@ -3329,8 +3329,8 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(BgBlack)) {
-        val momentTools = listOf("TRIM", "CROP", "TRANSITION", "FILTER")
-        val momentToolGlyphs = listOf("✂", "⌗", "⇄", "◐")
+        val momentTools = listOf("TRIM", "CROP", "TRANSITION", "FILTER", "TEXT")
+        val momentToolGlyphs = listOf("✂", "⌗", "⇄", "", "T")
 
         val previewContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -3477,7 +3477,24 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                     .background(CellSurface).clickable { onMomentTool(tool) },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(momentToolGlyphs[index], color = NeonLime, fontSize = 21.sp)
+                                if (tool == "FILTER") {
+                                    // Draw the filter funnel directly so it remains visible
+                                    // on devices whose fallback font lacks the old glyph.
+                                    Canvas(Modifier.size(23.dp)) {
+                                        val stroke = 2.dp.toPx()
+                                        val topLeft = Offset(size.width * 0.12f, size.height * 0.18f)
+                                        val topRight = Offset(size.width * 0.88f, size.height * 0.18f)
+                                        val neckLeft = Offset(size.width * 0.43f, size.height * 0.57f)
+                                        val neckRight = Offset(size.width * 0.57f, size.height * 0.57f)
+                                        drawLine(NeonLime, topLeft, topRight, stroke)
+                                        drawLine(NeonLime, topLeft, neckLeft, stroke)
+                                        drawLine(NeonLime, topRight, neckRight, stroke)
+                                        drawLine(NeonLime, neckLeft, Offset(size.width * 0.43f, size.height * 0.88f), stroke)
+                                        drawLine(NeonLime, neckRight, Offset(size.width * 0.57f, size.height * 0.88f), stroke)
+                                    }
+                                } else {
+                                    Text(momentToolGlyphs[index], color = NeonLime, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                         Box(
