@@ -21,6 +21,13 @@ import androidx.media3.transformer.Transformer
 import java.io.File
 import java.util.Locale
 
+internal data class VideoGradeSegment(
+    val startMs: Long,
+    val endMs: Long,
+    val filter: FilmFilter,
+    val settings: FilmLookAdjustments
+)
+
 @OptIn(UnstableApi::class)
 internal fun createFilmVideoEffects(filter: FilmFilter, settings: FilmLookAdjustments): List<Effect> {
     if (filter == FilmFilter.NATURAL && settings == FilmLookAdjustments()) return emptyList()
@@ -68,8 +75,7 @@ internal fun createFilmVideoEffects(filter: FilmFilter, settings: FilmLookAdjust
 internal fun processRecordedVideoUri(
     context: Context,
     sourceUri: Uri,
-    filter: FilmFilter,
-    settings: FilmLookAdjustments,
+    gradeTimeline: List<VideoGradeSegment>,
     saveOriginalToo: Boolean,
     onComplete: (Boolean, String) -> Unit
 ) {
@@ -77,7 +83,7 @@ internal fun processRecordedVideoUri(
         val file = sourceUri.path?.let(::File)
         if (file == null) { onComplete(false, "Video file path unavailable"); return }
         val original = if (saveOriginalToo) File(file.parentFile, file.nameWithoutExtension + "_ORIGINAL.mp4").also { file.copyTo(it, overwrite = true) } else null
-        processRecordedVideoFile(context, file, filter, settings) { ok, message ->
+        processRecordedVideoFile(context, file, gradeTimeline) { ok, message ->
             if (original != null) {
                 android.media.MediaScannerConnection.scanFile(
                     context, arrayOf(file.absolutePath, original.absolutePath),
@@ -125,16 +131,14 @@ internal fun processRecordedVideoUri(
         onComplete(false, "Original copy failed: ${error.message}")
         return
     }
-    val effects = createFilmVideoEffects(filter, settings)
-    if (effects.isEmpty()) {
+    val items = buildGradeTimelineItems(sourceUri, gradeTimeline)
+    if (items.isEmpty()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) resolver.update(sourceUri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
         onComplete(true, "Video saved")
         return
     }
     val temp = File(context.cacheDir, "izzy_grade_${System.currentTimeMillis()}.mp4")
-    val item = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
-        .setEffects(Effects(emptyList(), effects)).build()
-    val composition = Composition.Builder(listOf(EditedMediaItemSequence(listOf(item)))).build()
+    val composition = Composition.Builder(listOf(EditedMediaItemSequence(items))).build()
     val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
             try {
@@ -163,16 +167,13 @@ internal fun processRecordedVideoUri(
 internal fun processRecordedVideoFile(
     context: Context,
     source: File,
-    filter: FilmFilter,
-    settings: FilmLookAdjustments,
+    gradeTimeline: List<VideoGradeSegment>,
     onComplete: (Boolean, String) -> Unit
 ) {
-    val effects = createFilmVideoEffects(filter, settings)
-    if (effects.isEmpty()) { onComplete(true, "No video grade needed"); return }
+    val items = buildGradeTimelineItems(Uri.fromFile(source), gradeTimeline)
+    if (items.isEmpty()) { onComplete(true, "No video grade needed"); return }
     val temp = File(context.cacheDir, "izzy_grade_${System.currentTimeMillis()}.mp4")
-    val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source)))
-        .setEffects(Effects(emptyList(), effects)).build()
-    val composition = Composition.Builder(listOf(EditedMediaItemSequence(listOf(item)))).build()
+    val composition = Composition.Builder(listOf(EditedMediaItemSequence(items))).build()
     val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
             try {
@@ -187,4 +188,31 @@ internal fun processRecordedVideoFile(
         }
     }).build()
     transformer.start(composition, temp.absolutePath)
+}
+
+
+@OptIn(UnstableApi::class)
+private fun buildGradeTimelineItems(
+    sourceUri: Uri,
+    gradeTimeline: List<VideoGradeSegment>
+): List<EditedMediaItem> {
+    val valid = gradeTimeline
+        .filter { it.endMs > it.startMs }
+        .sortedBy { it.startMs }
+    if (valid.isEmpty()) return emptyList()
+    return valid.mapNotNull { segment ->
+        val effects = createFilmVideoEffects(segment.filter, segment.settings)
+        val media = MediaItem.Builder()
+            .setUri(sourceUri)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(segment.startMs)
+                    .setEndPositionMs(segment.endMs)
+                    .build()
+            )
+            .build()
+        EditedMediaItem.Builder(media)
+            .setEffects(Effects(emptyList(), effects))
+            .build()
+    }
 }
