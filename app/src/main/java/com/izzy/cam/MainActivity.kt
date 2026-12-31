@@ -2878,7 +2878,7 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     return result.distinctBy { it.uri.toString() }.sortedByDescending { it.dateAdded }
 }
 
-private enum class MomentTransition(val label: String) {
+internal enum class MomentTransition(val label: String) {
     CUT("CUT"),
     FADE("FADE"),
     FLASH("FLASH")
