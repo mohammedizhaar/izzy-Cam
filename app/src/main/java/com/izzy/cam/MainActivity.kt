@@ -3335,7 +3335,13 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         val previewContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 when {
-                    selectedClip != null -> GalleryVideoPlayer(context, selectedClip.media, fitContent = landscapeMoments)
+                    selectedClip != null -> GalleryVideoPlayer(
+                        context,
+                        selectedClip.media,
+                        fitContent = landscapeMoments,
+                        trimStartMs = if (isEditingTrim) editingTrimStartMs.toLong() else 0L,
+                        trimEndMs = if (isEditingTrim) editingTrimEndMs.toLong() else selectedClip.media.durationMs
+                    )
                     previewFile != null && previewFile!!.exists() -> GalleryVideoPlayer(
                         context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Moments", 0L), fitContent = landscapeMoments
                     )
@@ -3891,7 +3897,16 @@ private fun GalleryVideoPlayBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun GalleryVideoPlayer(context: Context, item: GalleryMedia, fitContent: Boolean = false) {
+private fun GalleryVideoPlayer(
+    context: Context,
+    item: GalleryMedia,
+    fitContent: Boolean = false,
+    trimStartMs: Long = 0L,
+    trimEndMs: Long = -1L
+) {
+    val latestTrimStart by rememberUpdatedState(trimStartMs.coerceAtLeast(0L))
+    val latestTrimEnd by rememberUpdatedState(if (trimEndMs < 0L) item.durationMs else trimEndMs)
+    var playerPrepared by remember(item.uri) { mutableStateOf(false) }
     val player = remember(item.uri) {
         object : VideoView(context) {
             // VideoView otherwise measures itself to the source video's aspect
@@ -3909,7 +3924,8 @@ private fun GalleryVideoPlayer(context: Context, item: GalleryMedia, fitContent:
     DisposableEffect(player) {
         player.setVideoURI(item.uri)
         player.setOnPreparedListener { mediaPlayer ->
-            mediaPlayer.isLooping = true
+            playerPrepared = true
+            mediaPlayer.isLooping = false
             // Preserve the encoded aspect ratio for both portrait and landscape clips.
             // Landscape Moments uses a 16:9 container in the portrait UI; portrait
             // Moments uses the full 9:16 container. FIT avoids device-specific
@@ -3917,9 +3933,36 @@ private fun GalleryVideoPlayer(context: Context, item: GalleryMedia, fitContent:
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
                 mediaPlayer.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             }
+            player.seekTo(latestTrimStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             player.start()
         }
-        onDispose { player.stopPlayback() }
+        onDispose {
+            playerPrepared = false
+            player.stopPlayback()
+        }
+    }
+    LaunchedEffect(player, playerPrepared) {
+        if (playerPrepared) {
+            while (true) {
+                val start = latestTrimStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val end = latestTrimEnd.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (end > start && player.currentPosition >= end) {
+                    player.seekTo(start)
+                    if (!player.isPlaying) player.start()
+                }
+                kotlinx.coroutines.delay(40)
+            }
+        }
+    }
+    LaunchedEffect(player, trimStartMs, trimEndMs, playerPrepared) {
+        if (playerPrepared) {
+            val start = trimStartMs.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val end = if (trimEndMs < 0L) item.durationMs else trimEndMs
+            if (player.currentPosition < start || (end > start && player.currentPosition >= end)) {
+                player.seekTo(start)
+                if (!player.isPlaying) player.start()
+            }
+        }
     }
     // Keep landscape Moments video at 16:9 inside the portrait page.
     val previewModifier = if (fitContent) {
