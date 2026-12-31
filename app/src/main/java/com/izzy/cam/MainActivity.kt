@@ -235,16 +235,6 @@ private val AccentPalette = listOf(Color(0xFFC8E655), Color(0xFFFF8A32), Color(0
 private val AccentNames = listOf("LIME GREEN", "ORANGE", "PURPLE", "BLUE", "YELLOW")
 private val RecRed = Color(0xFFFF3B30)
 
-private fun accentLogoColorFilter(accent: Color): androidx.compose.ui.graphics.ColorFilter {
-    val matrix = androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
-        0f, 0f, 0f, 0f, accent.red * 255f,
-        0f, 0f, 0f, 0f, accent.green * 255f,
-        0f, 0f, 0f, 0f, accent.blue * 255f,
-        -0.3333f, -0.3333f, -0.3333f, 0f, 255f
-    ))
-    return androidx.compose.ui.graphics.ColorFilter.colorMatrix(matrix)
-}
-
 fun formatShutterTime(nanos: Long): String {
     val seconds = nanos.coerceAtLeast(1L) / 1_000_000_000.0
     return if (seconds >= 1.0) "${seconds.roundToInt()}S" else "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}"
@@ -2251,8 +2241,7 @@ fun VwfndrVueCameraApp() {
                             painter = painterResource(R.drawable.ic_moments_brand),
                             contentDescription = "Moments",
                             modifier = Modifier.size(30.dp),
-                            contentScale = ContentScale.Fit,
-                            colorFilter = accentLogoColorFilter(NeonLime)
+                            contentScale = ContentScale.Fit
                         )
                     }
                 }
@@ -2879,12 +2868,6 @@ private fun queryIzzyGallery(context: Context): List<GalleryMedia> {
     return result.distinctBy { it.uri.toString() }.sortedByDescending { it.dateAdded }
 }
 
-internal enum class MomentTransition(val label: String) {
-    CUT("CUT"),
-    FADE("FADE"),
-    FLASH("FLASH")
-}
-
 private data class MomentClip(
     val media: GalleryMedia,
     val trimStartMs: Long = 0L,
@@ -2900,8 +2883,6 @@ private fun renderMomentsMontage(
     outputFile: File,
     landscape: Boolean = false,
     exportResolution: String = "720P",
-    filter: FilmFilter = FilmFilter.NATURAL,
-    transition: MomentTransition = MomentTransition.CUT,
     onComplete: (Boolean, String?) -> Unit
 ) {
     try {
@@ -2936,14 +2917,13 @@ private fun renderMomentsMontage(
                         .build()
                 )
                 .build()
-            val effects = createFilmVideoEffects(filter, FilmLookAdjustments()) +
-                createMomentTransitionEffects(transition, selectedDurationUs) + listOf(
-                    Presentation.createForWidthAndHeight(
-                        outputWidth,
-                        outputHeight,
-                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-                    )
+            val effects = listOf(
+                Presentation.createForWidthAndHeight(
+                    outputWidth,
+                    outputHeight,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 )
+            )
             editedItems.add(
                 EditedMediaItem.Builder(mediaItem)
                     .setEffects(Effects(emptyList(), effects))
@@ -3126,9 +3106,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         }
     }
     var momentDay by remember { mutableStateOf("TODAY") }
-    var selectedMomentFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
-    var selectedMomentTransition by remember { mutableStateOf(MomentTransition.CUT) }
-    var expandedMomentTool by remember { mutableStateOf<String?>(null) }
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
     val clips = remember { mutableStateListOf<MomentClip>() }
     val importedClips = remember { mutableStateListOf<MomentClip>() }
@@ -3291,9 +3268,9 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
     var renderVersion by remember { mutableIntStateOf(0) }
     val clipSignature = clips.joinToString("|") {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
-    } + "|filter=${selectedMomentFilter.name}|transition=${selectedMomentTransition.name}"
+    }
 
-    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, exportResolution, selectedMomentFilter, selectedMomentTransition) {
+    LaunchedEffect(loadedTodayClips, loadedYesterdayClips, clipSignature, momentDay, landscapeMoments, exportResolution) {
         if (loadedTodayClips == null || (momentDay == "YESTERDAY" && loadedYesterdayClips == null)) return@LaunchedEffect
         val signatureKey = "clip_signature_${cacheSuffix}_${exportResolution}"
         if (clips.isEmpty()) {
@@ -3308,7 +3285,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
-            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, exportResolution, selectedMomentFilter, selectedMomentTransition) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, exportResolution) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
@@ -3342,7 +3319,7 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
         if (clips.isNotEmpty() && !isBuilding && !isExporting) {
             isExporting = true
             val output = File(context.cacheDir, "izzy_moments_export_${System.currentTimeMillis()}.mp4")
-            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, exportResolution, selectedMomentFilter, selectedMomentTransition) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapeMoments, exportResolution) { success, error ->
                 val saved = success && saveMomentsVideoToGallery(context, output)
                 output.delete()
                 isExporting = false
@@ -3404,11 +3381,8 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                     editingTrimEndMs = clip.trimEndMs.toFloat()
                     isEditingTrim = true
                 } else Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
-                "TRANSITION", "FILTER" -> {
-                    expandedMomentTool = if (expandedMomentTool == tool) null else tool
-                    selectedClipIndex = -1
-                }
-                "CROP" -> Toast.makeText(context, "Crop controls are not available yet", Toast.LENGTH_SHORT).show()
+                "CROP", "TRANSITION", "FILTER" ->
+                    Toast.makeText(context, "$tool editor is coming next", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -3425,7 +3399,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                             "Moments",
                             Modifier.size(30.dp),
                             contentScale = ContentScale.Fit,
-                            colorFilter = accentLogoColorFilter(NeonLime)
                         )
                     }
 
@@ -3442,7 +3415,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 painterResource(R.drawable.ic_izzycam_mark), "Open camera",
                                 Modifier.fillMaxSize().padding(5.dp),
                                 contentScale = ContentScale.Fit,
-                                colorFilter = accentLogoColorFilter(NeonLime)
                             )
                         }
                     }
@@ -3465,14 +3437,11 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                         .clickable { if (landscapeMoments != useLandscape) { landscapeMoments = useLandscape; selectedClipIndex = -1 } },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Image(
-                                        painterResource(R.drawable.ic_orientation_switch),
-                                        contentDescription = if (useLandscape) "Landscape" else "Portrait",
-                                        modifier = Modifier.size(23.dp).graphicsLayer { rotationZ = if (useLandscape) 90f else 0f },
-                                        contentScale = ContentScale.Fit,
-                                        colorFilter = accentLogoColorFilter(
-                                            if (landscapeMoments == useLandscape) Color.Black else NeonLime
-                                        )
+                                    Text(
+                                        if (useLandscape) "▭" else "▯",
+                                        color = if (landscapeMoments == useLandscape) Color.Black else NeonLime,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
@@ -3494,50 +3463,6 @@ fun IzzyMomentsScreen(context: Context, exportResolution: String, onClose: () ->
                                 )
                             }
                         }
-                        }
-                    }
-
-                    if (expandedMomentTool == "FILTER") {
-                        Row(
-                            Modifier.fillMaxWidth().height(34.dp).padding(bottom = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf(FilmFilter.CINE, FilmFilter.NIHON, FilmFilter.LEICA_BW).forEach { option ->
-                                Box(
-                                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp))
-                                        .background(if (selectedMomentFilter == option) NeonLime else CellSurface)
-                                        .clickable {
-                                            selectedMomentFilter = option
-                                            selectedClipIndex = -1
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(option.label, color = if (selectedMomentFilter == option) Color.Black else TextBright,
-                                        fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    } else if (expandedMomentTool == "TRANSITION") {
-                        Row(
-                            Modifier.fillMaxWidth().height(34.dp).padding(bottom = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MomentTransition.entries.forEach { option ->
-                                Box(
-                                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp))
-                                        .background(if (selectedMomentTransition == option) NeonLime else CellSurface)
-                                        .clickable {
-                                            selectedMomentTransition = option
-                                            selectedClipIndex = -1
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(option.label, color = if (selectedMomentTransition == option) Color.Black else TextBright,
-                                        fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
                         }
                     }
 
@@ -3924,7 +3849,6 @@ private fun CameraReturnIcon(onClick: () -> Unit) {
             contentDescription = "Open camera",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
-            colorFilter = accentLogoColorFilter(NeonLime)
         )
     }
 }
